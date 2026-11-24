@@ -1,0 +1,11 @@
+Les blocs à faire apparaître, de gauche à droite :
+  1.Sources (arXiv, RSS, HN…)
+  2.Ingestion : script planifié qui collecte chaque jour, avec cron ou Airflow (léger), ou une tâche planifiée sur AWS
+  3.Traitement : nettoyage, dédoublonnage, découpage, embeddings, classement par thème, résumé par LLM
+  4.Stockage : une base classique pour les métadonnées (titre, date, source, thème) et une base vectorielle pour les embeddings. PostgreSQL + pgvector fait les deux, ce qui simplifie.
+  5.API : FastAPI, avec par exemple un endpoint /feed et un endpoint /chat
+  6.RAG : LangChain ou LangGraph, recherche dans la base, réponse générée avec citations
+  7.Front : Streamlit
+  8.Transverse : Docker, MLflow ou un jeu d'évaluation, et le déploiement
+
+https://excalidraw.framalab.org/#room=ce49acc10baeb8af5a09,PG3iQGb4LKsFwwM823HNpQ
