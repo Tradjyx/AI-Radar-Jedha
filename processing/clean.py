@@ -15,6 +15,8 @@ import html
 import re
 import unicodedata
 
+from processing.themes import assign_theme
+
 # --- LaTeX (fréquent dans les résumés arXiv) --------------------------------------------
 
 # commandes qui entourent du texte : \emph{mot} -> mot
@@ -143,6 +145,7 @@ def clean_article(payload):
         "url": payload.get("url"),
         "pdf_url": payload.get("pdf_url"),
         "published_at": payload.get("published_at") or None,
+        "theme": assign_theme(title, abstract, payload.get("categories")),
         # contrôle
         "language": detect_language(f"{title} {abstract}"),
         "links": extract_links(payload.get("content", "")),
@@ -151,7 +154,7 @@ def clean_article(payload):
 
 
 ARTICLE_COLUMNS = ["title", "abstract", "authors", "categories", "primary_category",
-                   "url", "pdf_url", "published_at"]
+                   "url", "pdf_url", "published_at", "theme"]
 
 UPSERT_SQL = f"""
 INSERT INTO articles (raw_id, {", ".join(ARTICLE_COLUMNS)})
@@ -175,7 +178,7 @@ def process(conn, reprocess_all=False, source=None, dry_run=False):
            + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY r.id")
     rows = conn.execute(sql, params).fetchall()
 
-    to_write, rejected, changed = [], [], 0
+    to_write, rejected, changed, themes = [], [], 0, {}
     for r in rows:
         c = clean_article(r["payload"])
         if c["quality_issues"]:
@@ -185,13 +188,14 @@ def process(conn, reprocess_all=False, source=None, dry_run=False):
             changed += 1
             if dry_run and changed <= 5:
                 show_diff(r["payload"].get("content", ""), c["abstract"], c["title"])
+        themes[c["theme"]] = themes.get(c["theme"], 0) + 1
         to_write.append({"raw_id": r["id"], **{k: c[k] for k in ARTICLE_COLUMNS}})
 
     if not dry_run and to_write:
         with conn.cursor() as cur:
             cur.executemany(UPSERT_SQL, to_write)
     return {"examined": len(rows), "written": 0 if dry_run else len(to_write),
-            "changed": changed, "rejected": rejected}
+            "changed": changed, "rejected": rejected, "themes": themes}
 
 
 # --- Script ----------------------------------------------------------------------------------
@@ -210,6 +214,9 @@ def main():
 
     print(f"{report['examined']} bruts examinés, {report['changed']} textes modifiés par le nettoyage, "
           f"{len(report['rejected'])} rejetés, {report['written']} écrits dans articles")
+    if report["themes"]:
+        print("Thèmes : " + ", ".join(f"{t} {n}" for t, n in
+                                      sorted(report["themes"].items(), key=lambda kv: -kv[1])))
     for title, issues in report["rejected"][:10]:
         print(f"  ⚠ {title} -> {', '.join(issues)}")
     if args.dry_run:
