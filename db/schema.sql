@@ -22,7 +22,10 @@ CREATE TABLE IF NOT EXISTS articles (
   published_at     TIMESTAMPTZ,
   summary          TEXT,
   theme            TEXT,
-  processed_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+  processed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- vecteur du titre + résumé (processing/embed.py, modèle paraphrase-multilingual-MiniLM-L12-v2) :
+  -- 384 = taille imposée par le modèle ; si on change de modèle, changer aussi cette taille
+  embedding        vector(384)
 );
 
 -- Comptes utilisateurs de l'app (connexion par pseudo + mot de passe).
