@@ -15,7 +15,8 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/, processing/
 
-from app.auth import MIN_PASSWORD, AuthError, authenticate, create_user  # noqa: E402
+from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
+                      save_interests)
 from app.data import filter_articles, load_articles, load_stats  # noqa: E402
 from processing.themes import OTHER, THEMES  # noqa: E402
 
@@ -327,12 +328,73 @@ if user is None:
     login_screen()
     st.stop()
 
+
+# --- Centres d'intérêt : demandés à la première connexion, modifiables ensuite --------------
+
+# Profils types : un clic pré-coche leurs thèmes (l'utilisateur peut ensuite ajuster)
+PROFILES = {
+    "Dev GenAI": ["LLM & NLP", "Agents & robotique", "IA générative", "Infrastructure & efficacité"],
+    "Régulation & éthique": ["Sécurité, éthique & alignement"],
+    "Vision & médias": ["Vision", "IA générative", "Audio & parole"],
+    "Recherche ML": ["LLM & NLP", "Apprentissage par renforcement", "Infrastructure & efficacité"],
+    "Santé & sciences": ["Santé & sciences"],
+}
+
+
+def apply_profile():
+    profile = st.session_state.get("profile_pick")
+    if profile:
+        st.session_state.interests_pick = PROFILES[profile]
+
+
+def interests_screen(user):
+    header(user)
+    first_time = not user["interests"]
+    if "interests_pick" not in st.session_state:
+        st.session_state.interests_pick = list(user["interests"])
+    _, middle, _ = st.columns([1, 2, 1])
+    with middle:
+        title = "Qu'est-ce qui vous intéresse ?" if first_time else "Vos centres d'intérêt"
+        st.markdown(f'<div class="feed-title">{title}</div>'
+                    '<div class="feed-sub">Votre fil mettra en avant ces thèmes. '
+                    'Vous pourrez les changer à tout moment.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="label">Partir d\'un profil type</div>', unsafe_allow_html=True)
+        st.pills("Profil type", list(PROFILES), key="profile_pick", on_change=apply_profile,
+                 label_visibility="collapsed")
+        st.markdown('<div class="label">Ou choisir vos thèmes</div>', unsafe_allow_html=True)
+        picked = st.pills("Thèmes", list(THEMES), selection_mode="multi", key="interests_pick",
+                          label_visibility="collapsed")
+        save_col, cancel_col = st.columns([2, 1])
+        if save_col.button(f"Valider · {len(picked)} thème(s)", type="primary",
+                           use_container_width=True, disabled=not picked):
+            try:
+                st.session_state.user = save_interests(user["id"], picked, list(THEMES))
+                for k in ("editing_interests", "interests_pick", "profile_pick"):
+                    st.session_state.pop(k, None)
+                st.rerun()
+            except AuthError as err:
+                st.error(str(err))
+        if not first_time and cancel_col.button("Annuler", use_container_width=True):
+            for k in ("editing_interests", "interests_pick", "profile_pick"):
+                st.session_state.pop(k, None)
+            st.rerun()
+
+
+if not user["interests"] or st.session_state.get("editing_interests"):
+    interests_screen(user)
+    st.stop()
+
+interests = list(user["interests"])
+
 # --- En-tête et recherche ------------------------------------------------------------------
 
 header(user)
-_, logout_col = st.columns([6, 1])
+_, edit_col, logout_col = st.columns([5, 1.3, 1])
+if edit_col.button("Mes centres d'intérêt", use_container_width=True):
+    st.session_state.editing_interests = True
+    st.rerun()
 if logout_col.button("Se déconnecter", use_container_width=True):
-    del st.session_state["user"]
+    st.session_state.clear()
     st.rerun()
 
 query = st.text_input("Recherche", placeholder="⌕  Rechercher un article, un modèle, un sujet…",
@@ -343,9 +405,14 @@ left, center, right = st.columns([1.05, 3, 1.45], gap="large")
 # --- Colonne gauche : période, thèmes, collecte --------------------------------------------
 
 with left:
+    st.markdown('<div class="label">Fil</div>', unsafe_allow_html=True)
+    mode = st.segmented_control("Fil", ["Pour vous", "Tout le radar"], default="Pour vous",
+                                label_visibility="collapsed") or "Pour vous"
     st.markdown('<div class="label">Période</div>', unsafe_allow_html=True)
     period = st.selectbox("Période", list(PERIODS), index=0, label_visibility="collapsed")
     articles = cached_articles(PERIODS[period])
+    if mode == "Pour vous":  # seulement les thèmes choisis par l'utilisateur
+        articles = articles[articles["theme"].isin(interests)]
 
     counts = articles["theme"].fillna(OTHER).value_counts()
     theme_names = [t for t in [*THEMES, OTHER] if counts.get(t, 0)]
@@ -377,18 +444,20 @@ theme = None if choice == "Tous" else choice
 feed = filter_articles(articles, theme, query)
 
 with center:
-    title = "Votre fil" + (f" <span>/ {html.escape(theme)}</span>" if theme else "")
+    base = "Pour vous" if mode == "Pour vous" else "Tout le radar"
+    title = base + (f" <span>/ {html.escape(theme)}</span>" if theme else "")
     search = f" · recherche « {html.escape(query)} »" if query.strip() else ""
     st.markdown(f'<div class="feed-title">{title}</div>'
                 f'<div class="feed-sub"><b>{len(feed)}</b> articles · {period.lower()}{search}</div>',
                 unsafe_allow_html=True)
 
-    key = (period, choice, query)
+    key = (mode, period, choice, query)
     if st.session_state.get("feed_key") != key:  # nouveau filtre : on repart de la 1re page
         st.session_state.feed_key, st.session_state.shown = key, PAGE_SIZE
 
     if feed.empty:
-        st.info("Aucun article ne correspond. Essayez une autre période ou un autre thème.")
+        st.info("Aucun article ne correspond. Essayez une autre période, un autre thème, "
+                "ou « Tout le radar ».")
     for n, (_, row) in enumerate(feed.head(st.session_state.shown).iterrows(), start=1):
         st.markdown(card(n, row, colors), unsafe_allow_html=True)
     if len(feed) > st.session_state.shown:

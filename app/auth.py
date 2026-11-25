@@ -114,3 +114,24 @@ def _authenticate(conn, username, password):
         f"UPDATE users SET last_login_at = now() WHERE id = %s RETURNING {USER_COLUMNS}",
         (row["id"],),
     ).fetchone()
+
+
+# --- Centres d'intérêt -----------------------------------------------------------------------
+
+def save_interests(user_id, interests, valid_themes, conn=None):
+    """Enregistre les thèmes choisis (au moins un, uniquement des thèmes connus).
+    Renvoie l'utilisateur mis à jour."""
+    chosen = [t for t in valid_themes if t in set(interests)]  # garde l'ordre de THEMES
+    if not chosen:
+        raise AuthError("Choisissez au moins un centre d'intérêt.")
+    if conn is None:
+        with get_connection() as conn:
+            return _save_interests(conn, user_id, chosen)
+    return _save_interests(conn, user_id, chosen)
+
+
+def _save_interests(conn, user_id, chosen):
+    return conn.execute(
+        f"UPDATE users SET interests = %s WHERE id = %s RETURNING {USER_COLUMNS}",
+        (chosen, user_id),
+    ).fetchone()
