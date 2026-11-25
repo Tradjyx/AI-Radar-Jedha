@@ -1,0 +1,13 @@
+services:
+  airflow:
+    build: .
+    command: standalone
+    ports:
+      - "8080:8080"
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/dags
+    volumes:
+      - .:/opt/airflow/project
+    env_file:
+      - .env
