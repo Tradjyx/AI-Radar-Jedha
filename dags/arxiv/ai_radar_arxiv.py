@@ -1,11 +1,13 @@
-"""DAG quotidien arXiv : collecte -> stockage brut (Neon) -> nettoyage (Neon).
+"""DAG quotidien arXiv : collecte -> stockage brut (Neon) -> nettoyage (Neon) -> embeddings (Neon).
 
     collect : ingestion.arxiv.fetch_arxiv      appelle l'API arXiv
     store   : core.db.insert_raw_articles      écrit dans raw_articles
     clean   : processing.clean.process         lit raw_articles, écrit dans articles
+    embed   : processing.embed.process         calcule articles.embedding (pgvector)
 
 Chaque étape peut être relancée sans créer de doublons : raw_articles est dédoublonnée
-par (source, external_id), articles par raw_id.
+par (source, external_id), articles par raw_id, et embed ne calcule que les articles qui
+n'ont pas encore d'embedding.
 
 Prérequis côté Airflow : le projet entier monté (pas seulement dags/), les paquets de
 requirements.txt installés, et DATABASE_URL dans l'environnement ou dans le .env du projet.
@@ -35,7 +37,7 @@ MAX_RESULTS = 1000
 
 @dag(
     dag_id="ai_radar_arxiv",
-    description="Collecte arXiv, stockage brut et nettoyage dans Neon",
+    description="Collecte arXiv, stockage brut, nettoyage et embeddings dans Neon",
     schedule=timedelta(hours=24),
     start_date=datetime(2026, 11, 24),
     catchup=False,
@@ -82,7 +84,18 @@ def ai_radar_arxiv():
         return {"examined": report["examined"], "written": report["written"],
                 "rejected": len(report["rejected"])}
 
-    store(collect()) >> clean()
+    @task
+    def embed():
+        """Calcule les embeddings des articles qui n'en ont pas encore (articles.embedding)."""
+        from core.db import get_connection
+        from processing.embed import process
+
+        with get_connection() as conn:
+            report = process(conn)
+        print(f"{report['examined']} articles à encoder, {report['written']} embeddings écrits")
+        return report
+
+    store(collect()) >> clean() >> embed()
 
 
 ai_radar_arxiv()
