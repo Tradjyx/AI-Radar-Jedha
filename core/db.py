@@ -31,7 +31,7 @@ def get_connection():
     url = os.getenv("DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL est absente : ajoutez-la dans le fichier .env")
-    return psycopg.connect(url, row_factory=dict_row)
+    return psycopg.connect(url, row_factory=dict_row) #crée la conn (connection à la DB Neon) et retourne un objet conn (connection object)
 
 
 def init_db(conn=None):
