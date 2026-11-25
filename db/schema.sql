@@ -24,3 +24,18 @@ CREATE TABLE IF NOT EXISTS articles (
   theme            TEXT,
   processed_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Comptes utilisateurs de l'app (connexion par pseudo + mot de passe).
+-- Le mot de passe n'est jamais stocké : seulement son empreinte (scrypt + sel), voir app/auth.py.
+-- interests : thèmes choisis à l'inscription (noms de processing/themes.py).
+-- profile_embedding : position de l'utilisateur sur la « carte » des embeddings (même modèle
+-- que articles), calculée plus tard à partir de ses intérêts puis de ses lectures.
+CREATE TABLE IF NOT EXISTS users (
+  id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  username          TEXT NOT NULL UNIQUE,
+  password_hash     TEXT NOT NULL,
+  interests         TEXT[] NOT NULL DEFAULT '{}',
+  profile_embedding vector(384),
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_login_at     TIMESTAMPTZ
+);

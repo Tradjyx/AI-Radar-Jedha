@@ -15,6 +15,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/, processing/
 
+from app.auth import MIN_PASSWORD, AuthError, authenticate, create_user  # noqa: E402
 from app.data import filter_articles, load_articles, load_stats  # noqa: E402
 from processing.themes import OTHER, THEMES  # noqa: E402
 
@@ -274,14 +275,65 @@ if palette not in PALETTES:
 st.markdown(palette_css(palette), unsafe_allow_html=True)
 colors = theme_colors(palette)
 
-# --- En-tête et recherche ------------------------------------------------------------------
 
-st.markdown(f"""
+def header(user=None):
+    who = (f'<div class="live"><i></i>{html.escape(user["username"])}</div>' if user else
+           f'<div class="live"><i></i>LIVE · collecte il y a {ago(stats["last_fetch"])}</div>')
+    st.markdown(f"""
 <div class="radar-header">
   <div class="radar"></div>
   <div class="brand"><div class="name">AI Radar</div><div class="sub">veille IA · arXiv · Hugging Face</div></div>
-  <div class="live"><i></i>LIVE · collecte il y a {ago(stats["last_fetch"])}</div>
+  {who}
 </div>""", unsafe_allow_html=True)
+
+
+# --- Connexion : tant que personne n'est connecté, on n'affiche que cet écran ---------------
+
+def login_screen():
+    header()
+    _, middle, _ = st.columns([1, 1.3, 1])
+    with middle:
+        st.markdown('<div class="feed-title">Bienvenue</div>'
+                    '<div class="feed-sub">Connectez-vous pour retrouver votre fil personnalisé.</div>',
+                    unsafe_allow_html=True)
+        login_tab, signup_tab = st.tabs(["Se connecter", "Créer un compte"])
+        with login_tab, st.form("login"):
+            username = st.text_input("Pseudo", autocomplete="username")
+            password = st.text_input("Mot de passe", type="password", autocomplete="current-password")
+            if st.form_submit_button("Se connecter", type="primary", use_container_width=True):
+                try:
+                    st.session_state.user = authenticate(username, password)
+                    st.rerun()
+                except AuthError as err:
+                    st.error(str(err))
+        with signup_tab, st.form("signup"):
+            username = st.text_input("Pseudo", help="3 à 30 caractères : lettres, chiffres, _ . -",
+                                     autocomplete="username")
+            password = st.text_input("Mot de passe", type="password",
+                                     help=f"Au moins {MIN_PASSWORD} caractères",
+                                     autocomplete="new-password")
+            confirm = st.text_input("Confirmer le mot de passe", type="password",
+                                    autocomplete="new-password")
+            if st.form_submit_button("Créer mon compte", type="primary", use_container_width=True):
+                try:
+                    st.session_state.user = create_user(username, password, confirm)
+                    st.rerun()
+                except AuthError as err:
+                    st.error(str(err))
+
+
+user = st.session_state.get("user")
+if user is None:
+    login_screen()
+    st.stop()
+
+# --- En-tête et recherche ------------------------------------------------------------------
+
+header(user)
+_, logout_col = st.columns([6, 1])
+if logout_col.button("Se déconnecter", use_container_width=True):
+    del st.session_state["user"]
+    st.rerun()
 
 query = st.text_input("Recherche", placeholder="⌕  Rechercher un article, un modèle, un sujet…",
                       label_visibility="collapsed")
