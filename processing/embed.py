@@ -1,9 +1,10 @@
 """Embeddings : articles (propres) -> colonne articles.embedding (pgvector).
 
-Principe : chaque abstract est transformé en vecteur de 384 nombres par un modèle
-pré-entraîné (Hugging Face), puis stocké dans la colonne articles.embedding. On ne calcule
-que les articles qui n'ont pas encore d'embedding (embedding IS NULL) : on peut donc
-relancer le script tous les jours sans rien recalculer pour rien.
+Principe : le titre et l'abstract de chaque article sont assemblés puis transformés en
+vecteur de 384 nombres par un modèle pré-entraîné (Hugging Face), puis stockés dans la
+colonne articles.embedding. On ne calcule que les articles qui n'ont pas encore d'embedding
+(embedding IS NULL) : on peut donc relancer le script tous les jours sans rien recalculer
+pour rien.
 
 Pré-requis : l'extension pgvector et la colonne
     ALTER TABLE articles ADD COLUMN IF NOT EXISTS embedding vector(384);
@@ -13,8 +14,8 @@ aussi, puis lancer --all).
 Exemples :
     python -m processing.embed --dry-run   # compte les articles à encoder, n'écrit rien
     python -m processing.embed             # encode les articles qui n'ont pas d'embedding
-    python -m processing.embed --all       # recalcule tout (après un changement de modèle
-                                           # ou après python -m processing.clean --all)
+    python -m processing.embed --all       # recalcule tout (après un changement de modèle,
+                                           # de texte encodé, ou après processing.clean --all)
 """
 import argparse
 
@@ -31,9 +32,16 @@ def load_model():
     return SentenceTransformer(MODEL_NAME)
 
 
+def build_text(title, abstract):
+    """Texte envoyé au modèle : le titre d'abord (le modèle ne lit que le début du texte)."""
+    parts = [(title or "").strip(), (abstract or "").strip()]
+    return ". ".join(p for p in parts if p)
+
+
 def process(conn, reprocess_all=False, dry_run=False, model=None):
     """Calcule et enregistre les embeddings manquants. Renvoie un petit bilan (dict)."""
-    sql = "SELECT id, abstract FROM articles WHERE abstract IS NOT NULL AND abstract <> ''"
+    sql = ("SELECT id, title, abstract FROM articles "
+           "WHERE ((abstract IS NOT NULL AND abstract <> '') OR (title IS NOT NULL AND title <> ''))")
     if not reprocess_all:
         sql += " AND embedding IS NULL"      # pas encore d'embedding
     sql += " ORDER BY id"
@@ -46,7 +54,8 @@ def process(conn, reprocess_all=False, dry_run=False, model=None):
     written = 0
     for start in range(0, len(rows), BATCH_SIZE):
         batch = rows[start:start + BATCH_SIZE]
-        vectors = model.encode([r["abstract"] for r in batch], show_progress_bar=False)
+        texts = [build_text(r["title"], r["abstract"]) for r in batch]
+        vectors = model.encode(texts, show_progress_bar=False)
         params = [{"id": r["id"], "emb": str(v.tolist())} for r, v in zip(batch, vectors)]
         with conn.cursor() as cur:
             cur.executemany(UPDATE_SQL, params)
