@@ -95,5 +95,5 @@ def chat(body: ChatRequest):
     try:
         return answer(body.question)
     except (LLMError, requests.RequestException) as err:  # service saturé, clé refusée, crédit épuisé
-        raise HTTPException(502, "Le service de réponse (OpenRouter) n'a pas répondu. "
-                                 "Réessayez dans un instant.") from err
+        raise HTTPException(502, "Le service de réponse (OpenRouter) a échoué : service saturé, "
+                                 "clé refusée ou crédit épuisé. Réessayez plus tard.") from err

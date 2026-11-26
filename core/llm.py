@@ -14,10 +14,8 @@ class LLMError(RuntimeError):
 
 
 def ask(model, messages, max_tokens):
-    """Envoie les messages au modèle et renvoie (texte, coût en $).
-
-    Si le service ne répond pas ou est saturé, on réessaie 2 fois ; une autre erreur
-    (clé refusée, crédit épuisé) arrête tout."""
+    """Envoie les messages au modèle et renvoie (texte, coût en $). Si le service ne répond pas
+    ou est saturé, on réessaie 2 fois ; une autre erreur (clé refusée, crédit épuisé) arrête tout."""
     for attempt in range(3):
         if attempt:
             time.sleep(5 * attempt)
@@ -36,5 +34,7 @@ def ask(model, messages, max_tokens):
             continue  # service saturé : on réessaie
         response.raise_for_status()
         data = response.json()
+        if not data["choices"][0]["message"]["content"]:  # réponse filtrée ou vide
+            raise LLMError("OpenRouter a renvoyé une réponse vide")
         return data["choices"][0]["message"]["content"], data["usage"]["cost"]
     raise LLMError("OpenRouter ne répond pas après 3 essais")

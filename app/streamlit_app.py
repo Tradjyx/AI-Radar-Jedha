@@ -265,13 +265,13 @@ def card(n, row, colors):
 
 
 def source_card(s):
-    """Source citée par le radar : lien vers l'article, avec sa fiche (sinon le début de l'abstract)."""
+    """Source citée (fiche, sinon début de l'abstract). Le <div> évite que Markdown la mette dans un <p> qui la coupe."""
     e = html.escape
     date = fr_date(datetime.fromisoformat(s["published_at"])) if s["published_at"] else ""
-    return (f'<a class="card" href="{e(s["url"] or "")}" target="_blank" rel="noopener noreferrer" '
+    return (f'<div><a class="card" href="{e(s["url"] or "")}" target="_blank" rel="noopener noreferrer" '
             f'style="--c:var(--accent)"><div class="meta"><span class="num">[{s["n"]}]</span>'
             f'<span>{date}</span></div><h3>{e(s["title"])}</h3>'
-            f'<p>{e(short_text(s["summary"] or s["abstract"], 160))}</p></a>')
+            f'<p>{e(short_text(s["summary"] or s["abstract"], 160))}</p></a></div>')
 
 
 def ago(ts):
@@ -498,7 +498,8 @@ with right:
     st.markdown('<div class="label">Questions suggérées</div>', unsafe_allow_html=True)
     clicked = [q for q in SUGGESTIONS if st.button(q, use_container_width=True)]
     # chat_input et les boutons ne renvoient la question qu'une fois : pas de nouvel appel au rerun
-    question = st.chat_input("Posez une question sur l'actu IA…", max_chars=500) or next(iter(clicked), None)
+    typed = (st.chat_input("Posez une question sur l'actu IA…", max_chars=500) or "").strip()
+    question = typed or next(iter(clicked), None)
     if question:
         with st.spinner("Le radar cherche dans ses articles…"):
             try:
@@ -507,6 +508,7 @@ with right:
                 st.error(str(err))
     # Chaque question est indépendante ; l'historique ne vit que le temps de la session
     for asked, reply in st.session_state.get("chat", []):
-        st.markdown(f"**{asked}**".replace("$", r"\$"))  # $ : sinon Streamlit l'affiche en formule
-        st.markdown(reply["answer"].replace("$", r"\$"))
+        st.markdown(f'<div style="font-weight:600;color:var(--title)">{html.escape(asked)}</div>',
+                    unsafe_allow_html=True)  # en HTML : la question s'affiche telle quelle
+        st.markdown(reply["answer"].replace("$", r"\$"))  # $ : sinon Streamlit l'affiche en formule
         st.markdown("".join(source_card(s) for s in reply["sources"]), unsafe_allow_html=True)

@@ -37,9 +37,8 @@ def call_api(path, **params):
 
 
 def ask_radar(question):
-    """POST /chat : réponse du radar à une question, avec ses sources. Le délai est plus long que
-    pour les GET : le premier appel charge le modèle d'embeddings (~15 s). En cas d'échec,
-    ApiError porte le message de l'API (ex. clé OpenRouter absente)."""
+    """POST /chat : réponse du radar et ses sources. Délai plus long que les GET : le 1er appel charge
+    le modèle d'embeddings (~15 s). En cas d'échec, ApiError porte le message de l'API (ex. clé absente)."""
     try:
         response = requests.post(f"{API_URL}/chat", json={"question": question}, timeout=60)
     except requests.RequestException as err:

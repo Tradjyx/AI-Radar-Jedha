@@ -63,6 +63,23 @@ def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
 
 def test_cited_numbers():
     assert ra.cited_numbers("A [1]. B [2, 3]. C [1][4]. Pas une citation [x].") == {1, 2, 3, 4}
+    assert ra.cited_numbers("D [5; 6]. E [7-9]. F [10–11].") == {5, 6, 7, 8, 9, 10, 11}
+
+
+def test_empty_llm_answer_is_an_llm_error(monkeypatch):
+    class Empty:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": None}}], "usage": {"cost": 0.0}}
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm.requests, "post", lambda url, **kwargs: Empty())
+    with pytest.raises(llm.LLMError, match="vide"):
+        llm.ask("model", [], max_tokens=10)
 
 
 def test_llm_error_goes_up(monkeypatch):

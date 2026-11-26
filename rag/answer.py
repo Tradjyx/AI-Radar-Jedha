@@ -21,9 +21,12 @@ NO_SOURCE = "Le radar n'a pas d'article sur ce sujet."
 
 
 def cited_numbers(text):
-    """Numéros des sources citées dans la réponse : [1], [2, 3]…"""
-    groups = re.findall(r"\[([\d,\s]+)\]", text)
-    return {int(n) for group in groups for n in group.split(",") if n.strip()}
+    """Numéros des sources citées dans la réponse : [1], [2, 3], [4; 5], [6-8]…"""
+    numbers = set()
+    for group in re.findall(r"\[([\d\s,;–-]+)\]", text):
+        for first, last in re.findall(r"(\d+)(?:\s*[–-]\s*(\d+))?", group):
+            numbers.update(range(int(first), int(last or first) + 1))
+    return numbers
 
 
 def answer(question):
