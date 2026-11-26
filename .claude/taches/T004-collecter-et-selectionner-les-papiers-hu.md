@@ -110,7 +110,7 @@ Remplacer un flux arXiv sans filtre (754 papiers en deux collectes) par les papi
   - aucun papier arXiv d'`articles` n'a son id dans les lignes `huggingface` de `raw_articles` ;
   - tous les papiers HF d'`articles` ont un embedding.
 - [x] Relancer la collecte d'un même jour affiche « 0 nouveaux », et relancer `python -m processing.clean --all` redonne les mêmes comptes.
-- [ ] Sur accord de Marin : `docker compose exec airflow airflow dags list-import-errors` ne signale rien pour `ai_radar_huggingface`.
+- [x] Sur accord de Marin : `docker compose exec airflow airflow dags list-import-errors` ne signale rien pour `ai_radar_huggingface`.
 - [x] Le titre et la description de la PR vers `dev` sont prêts dans la section Résultat.
 
 ## Portes de validation
@@ -215,7 +215,7 @@ Les correctifs de la revue et la clôture de la tâche sont committés par Marin
 - Les requêtes de contrôle ci-dessus.
 
 **Points ouverts (idées de tâches)**
-- **Airflow (porte de Marin).** Le critère `docker compose exec airflow airflow dags list-import-errors` n'est pas vérifié, car le conteneur monte le dossier principal, qui est sur `marin`. Il faut aussi `docker compose build` pour que la tâche `embed` trouve `sentence-transformers`.
+- **Airflow.** Le 26/11, avec le dossier principal sur `ea5ad18` (en *detached HEAD*) : `ai_radar_huggingface` est listé (en pause) et `list-import-errors` répond « No data found ». **L'image (construite le 25/11) n'a pas `sentence-transformers`** : il faut lancer `docker compose build` avant de réactiver le DAG, sinon la tâche `embed` échoue. Réactiver le DAG écrit dans Neon : c'est la décision de Marin.
 - **Jours à rattraper.** Tant que le DAG ne tourne pas, les jours à partir du 24/11 manquent. S'il démarre avant le 07/12, il les rattrape seul (14 jours au plus). Sinon, à la main, de `--since` jusqu'à J-3 :
   `python -m ingestion.huggingface --since 2026-11-24`, puis `python -m processing.clean --source huggingface` et `python -m processing.embed`. Au premier passage, vérifier la ligne « retirés d'articles » (les doublons arXiv, environ 16 pour le 24/11).
 - **Coût du nettoyage quotidien.** Il réexamine tous les bruts HF refusés (4 546 aujourd'hui, environ 60 de plus par jour), parce qu'un refusé n'a jamais de ligne dans `articles`. Cela prend environ 6 s aujourd'hui. Si ça devient lent, il faudra un marqueur « déjà examiné », ce qui demande un changement de schéma, donc une décision d'équipe.
