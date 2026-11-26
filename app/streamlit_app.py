@@ -423,6 +423,17 @@ with left:
     if mode == "Pour vous":  # seulement les thèmes choisis par l'utilisateur
         articles = articles[articles["theme"].isin(interests)]
 
+    # Filtre par source, avant les thèmes : les compteurs de thèmes suivent la source choisie
+    by_source = articles["source"].value_counts()
+    source_names = sorted(by_source.index, key=lambda s: (s != "huggingface", s))  # HF d'abord
+    source_labels = {"Toutes": f"Toutes · {len(articles)}",
+                     **{s: f"{SOURCE_LABELS.get(s, s)} · {by_source[s]}" for s in source_names}}
+    st.markdown('<div class="label">Source</div>', unsafe_allow_html=True)
+    source = st.pills("Source", ["Toutes", *source_names], default="Toutes",
+                      format_func=source_labels.get, label_visibility="collapsed") or "Toutes"
+    if source != "Toutes":
+        articles = articles[articles["source"] == source]
+
     counts = articles["theme"].fillna(OTHER).value_counts()
     theme_names = [t for t in [*THEMES, OTHER] if counts.get(t, 0)]
     options = ["Tous", *theme_names]
@@ -460,7 +471,7 @@ with center:
                 f'<div class="feed-sub"><b>{len(feed)}</b> articles · {period.lower()}{search}</div>',
                 unsafe_allow_html=True)
 
-    key = (mode, period, choice, query)
+    key = (mode, period, source, choice, query)
     if st.session_state.get("feed_key") != key:  # nouveau filtre : on repart de la 1re page
         st.session_state.feed_key, st.session_state.shown = key, PAGE_SIZE
 
