@@ -14,7 +14,8 @@ from rag.retrieval import retrieve_articles
 MODEL = "qwen/qwen3.7-flash"
 PROMPT = Path(__file__).with_name("answer_prompt.txt").read_text()
 # Choisis avec une grille de 10 questions : les articles utiles sont au-dessus de 0,45,
-# les questions hors sujet (football, MCP) restent en dessous de 0,42.
+# les questions hors sujet (football, MCP) restent en dessous de 0,42. 8 sources : l'article
+# attendu n'est pas toujours dans les 5 premiers ; Qwen ne cite ensuite que les utiles.
 LIMIT, MIN_SIMILARITY = 8, 0.45
 NO_SOURCE = "Le radar n'a pas d'article sur ce sujet."
 
