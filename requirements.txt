@@ -2,3 +2,7 @@ requests
 feedparser
 psycopg[binary]
 python-dotenv
+pandas
+sqlalchemy
+sentence-transformers
+streamlit
