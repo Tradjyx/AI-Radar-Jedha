@@ -1,0 +1,74 @@
+
+from functools import lru_cache
+
+from processing.embed import load_model
+from core.db import get_connection
+
+
+@lru_cache(maxsize=1)
+def get_model():
+    """Charge le modèle d'Adam une seule fois."""
+    return load_model()
+
+
+def retrieve_articles(question, limit=20, min_similarity=0.5, days=None):
+    """Récupère les articles pertinents avec un filtre temporel facultatif."""
+
+    question = question.strip()
+
+    if not question:
+        return []
+
+    # Vectoriser la question
+    model = get_model()
+    vector = model.encode(question)
+    embedding = str(vector.tolist())
+
+    # Recherche vectorielle dans Neon
+    sql = """
+        SELECT id, title, abstract, url, published_at,
+               1 - (embedding <=> CAST(%(embedding)s AS vector))
+               AS similarity
+        FROM articles
+        WHERE embedding IS NOT NULL
+        AND (
+            CAST(%(days)s AS integer) IS NULL
+            OR published_at >= NOW() - CAST(%(days)s AS integer) * INTERVAL '1 day'
+        )
+        ORDER BY embedding <=> CAST(%(embedding)s AS vector)
+        LIMIT %(limit)s
+    """
+
+    with get_connection() as conn:
+        articles = conn.execute(
+            sql,
+            {
+                "embedding": embedding,
+                "limit": limit,
+                "days": days
+            }
+        ).fetchall()
+
+    # Garder uniquement les articles suffisamment pertinents
+    return [
+        article for article in articles
+        if article["similarity"] >= min_similarity
+    ]
+
+
+if __name__ == "__main__":
+    question = input("Pose ta question : ")
+
+    articles = retrieve_articles(question)
+
+    print(f"\n{len(articles)} articles pertinents trouvés")
+
+    for article in articles:
+        print("\nTitre :", article["title"])
+        print("Date :", article["published_at"])
+        print("Similarité :", article["similarity"])
+        print("URL :", article["url"])
+
+    if not articles:
+        print("Aucun article suffisamment pertinent.")
+
