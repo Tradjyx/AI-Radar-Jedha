@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import requests
 
+from core import llm
 from processing import summarize as sm
 
 GOOD = ("Méthode FastKV qui compresse le cache d'attention des LLM et divise par deux la mémoire "
@@ -48,8 +49,8 @@ def api(monkeypatch):
 
     fake = Api()
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setattr(sm.requests, "post", fake.post)
-    monkeypatch.setattr(sm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm.requests, "post", fake.post)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
     return fake
 
 
