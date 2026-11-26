@@ -11,13 +11,15 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/, processing/
 
 from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
                       save_interests)
-from app.data import ApiError, filter_articles, load_articles, load_stats  # noqa: E402
+from app.data import (ApiError, click_url, filter_articles, load_articles,  # noqa: E402
+                      load_for_you, load_stats, load_votes, send_vote)
 from processing.themes import OTHER, THEMES  # noqa: E402
 
 st.set_page_config(page_title="AI Radar", page_icon="📡", layout="wide")
@@ -185,6 +187,7 @@ a.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a.card:hover h3 { color: var(--accent2); }
 .card p { color: var(--body); font-size: .93rem; line-height: 1.6; margin: 0 0 12px; }
 .card .cta { font-family: var(--mono); font-size: .8rem; color: var(--accent2); }
+.card .match { margin-left: auto; color: var(--accent2); }
 a.card:hover .cta { text-shadow: var(--glow); }
 
 /* chiffres de collecte */
@@ -222,6 +225,31 @@ def cached_stats():
     return load_stats()
 
 
+# version : change à chaque 👍 / 👎, ce qui force le rechargement du fil et des votes
+@st.cache_data(ttl=600, show_spinner="Calcul de votre fil…")
+def cached_for_you(user_id, days, version):
+    return load_for_you(user_id, days)
+
+
+@st.cache_data(ttl=600)
+def cached_votes(user_id, version):
+    return load_votes(user_id)
+
+
+def on_vote(user_id, article_id, vote):
+    """Clic sur 👍 / 👎 (exécuté avant le rechargement de la page)."""
+    try:
+        current = send_vote(user_id, article_id, vote)
+    except ApiError as err:
+        st.session_state.vote_message = ("error", str(err))
+        return
+    st.session_state.profile_version = st.session_state.get("profile_version", 0) + 1
+    st.session_state.vote_message = ("ok", {
+        "like": "👍 Noté : plus d'articles comme celui-ci. Votre profil est mis à jour.",
+        "dislike": "👎 Noté : cet article sort de votre fil. Votre profil est mis à jour.",
+    }.get(current, "Vote retiré. Votre profil est mis à jour."))
+
+
 def from_api(load, *args):
     """Appelle l'API ; si elle ne répond pas, affiche un message propre et arrête la page."""
     try:
@@ -251,19 +279,23 @@ def source_label(row):
     return label
 
 
-def card(n, row, colors):
-    """Carte d'article. Toute la carte est un lien vers la source (nouvel onglet)."""
+def card(n, row, colors, user_id):
+    """Carte d'article. Toute la carte est un lien vers la source (nouvel onglet), qui passe
+    par l'API pour noter le clic. Dans « Pour vous », affiche la proximité avec le profil."""
     e = html.escape
     theme = row["theme"] or OTHER
     summary = row["summary"] or row["abstract"]
     tag, attrs, cta = "div", "", ""
+    score = row.get("score")
+    match = "" if score is None or pd.isna(score) else (
+        f'<span class="match" title="Proximité avec votre profil">◎ {round(score * 100)} % pour vous</span>')
     if row["url"]:
         tag, cta = "a", '<span class="cta">Lire la source →</span>'
-        attrs = f' href="{e(row["url"])}" target="_blank" rel="noopener noreferrer"'
+        attrs = f' href="{e(click_url(row["id"], user_id))}" target="_blank" rel="noopener noreferrer"'
     return f"""
 <{tag} class="card"{attrs} style="--c:{colors.get(theme, OTHER_COLOR)}">
   <div class="meta"><span class="num">[{n:02d}]</span><span class="theme">{e(theme)}</span>
-    <span>{e(source_label(row))}</span><span>· {fr_date(row["published_at"])}</span></div>
+    <span>{e(source_label(row))}</span><span>· {fr_date(row["published_at"])}</span>{match}</div>
   <h3>{e(row["title"])}</h3>
   <p>{e(short_text(summary))}</p>
   {cta}
@@ -419,9 +451,12 @@ with left:
                                 label_visibility="collapsed") or "Pour vous"
     st.markdown('<div class="label">Période</div>', unsafe_allow_html=True)
     period = st.selectbox("Période", list(PERIODS), index=0, label_visibility="collapsed")
-    articles = from_api(cached_articles, PERIODS[period])
-    if mode == "Pour vous":  # seulement les thèmes choisis par l'utilisateur
-        articles = articles[articles["theme"].isin(interests)]
+    version = st.session_state.get("profile_version", 0)
+    if mode == "Pour vous":  # trié par proximité avec le profil (intérêts + 👍 / 👎 + clics)
+        articles = from_api(cached_for_you, user["id"], PERIODS[period], version)
+    else:
+        articles = from_api(cached_articles, PERIODS[period])
+    votes = from_api(cached_votes, user["id"], version)
 
     counts = articles["theme"].fillna(OTHER).value_counts()
     theme_names = [t for t in [*THEMES, OTHER] if counts.get(t, 0)]
@@ -456,6 +491,8 @@ with center:
     base = "Pour vous" if mode == "Pour vous" else "Tout le radar"
     title = base + (f" <span>/ {html.escape(theme)}</span>" if theme else "")
     search = f" · recherche « {html.escape(query)} »" if query.strip() else ""
+    if mode == "Pour vous":
+        search += " · triés selon votre profil"
     st.markdown(f'<div class="feed-title">{title}</div>'
                 f'<div class="feed-sub"><b>{len(feed)}</b> articles · {period.lower()}{search}</div>',
                 unsafe_allow_html=True)
@@ -467,8 +504,24 @@ with center:
     if feed.empty:
         st.info("Aucun article ne correspond. Essayez une autre période, un autre thème, "
                 "ou « Tout le radar ».")
+    kind, text = st.session_state.pop("vote_message", (None, None))
+    if kind == "ok":
+        st.toast(text)
+    elif kind == "error":
+        st.error(text)
+
     for n, (_, row) in enumerate(feed.head(st.session_state.shown).iterrows(), start=1):
-        st.markdown(card(n, row, colors), unsafe_allow_html=True)
+        st.markdown(card(n, row, colors, user["id"]), unsafe_allow_html=True)
+        vote = votes.get(int(row["id"]))
+        like_col, dislike_col, _ = st.columns([1, 1, 6])
+        like_col.button("👍", key=f"like_{row['id']}", on_click=on_vote,
+                        args=(user["id"], int(row["id"]), "like"), use_container_width=True,
+                        type="primary" if vote == "like" else "secondary",
+                        help="Plus d'articles comme celui-ci (recliquer pour annuler)")
+        dislike_col.button("👎", key=f"dislike_{row['id']}", on_click=on_vote,
+                           args=(user["id"], int(row["id"]), "dislike"), use_container_width=True,
+                           type="primary" if vote == "dislike" else "secondary",
+                           help="Moins d'articles comme celui-ci (recliquer pour annuler)")
     if len(feed) > st.session_state.shown:
         if st.button(f"Afficher plus  ·  {len(feed) - st.session_state.shown} restants",
                      use_container_width=True):

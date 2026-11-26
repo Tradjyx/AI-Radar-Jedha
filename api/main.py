@@ -1,8 +1,13 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, Query
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 
 from core.db import get_connection
+from core.profile import get_votes, record_click, record_vote, refresh_profile
 
 # On crée l'application : c'est le "serveur"
 app = FastAPI(title="AI Radar API")
@@ -73,3 +78,83 @@ def stats():
     week = datetime.now(timezone.utc) - timedelta(days=7)
     with get_connection() as conn:
         return conn.execute(STATS_SQL, {"week": week}).fetchone()
+
+
+# --- Profil qui s'améliore à l'usage (core/profile.py) ---
+# Attention : pas encore d'authentification sur l'API, l'user_id est passé tel quel.
+
+FOR_YOU_SQL = """
+SELECT a.id, a.title, a.abstract, a.summary, a.theme, a.url, a.published_at,
+       a.primary_category, r.source,
+       1 - (a.embedding <=> CAST(%(profile)s AS vector)) AS score
+FROM articles a
+JOIN raw_articles r ON r.id = a.raw_id
+WHERE a.embedding IS NOT NULL
+  AND (a.published_at >= %(since)s OR %(since)s IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM user_signals s          -- les articles 👎 sortent du fil
+                  WHERE s.user_id = %(user_id)s AND s.article_id = a.id AND s.kind = 'dislike')
+ORDER BY a.embedding <=> CAST(%(profile)s AS vector)
+"""
+
+
+def check_user(conn, user_id):
+    if conn.execute("SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone() is None:
+        raise HTTPException(404, "Utilisateur inconnu")
+
+
+# GET /users/3/feed?days=7 : le fil « Pour vous », trié du plus proche au plus loin du profil.
+# score = similarité cosinus entre l'article et le profil (1 = identique).
+@app.get("/users/{user_id}/feed")
+def for_you(user_id: int, days: int | None = Query(None, ge=1)):
+    since = datetime.now(timezone.utc) - timedelta(days=days) if days else None
+    with get_connection() as conn:
+        check_user(conn, user_id)
+        profile = conn.execute("SELECT profile_embedding::text AS p FROM users WHERE id = %s",
+                               (user_id,)).fetchone()["p"]
+        if profile is None:  # compte créé avant cette fonctionnalité : on le calcule maintenant
+            vector = refresh_profile(conn, user_id)
+            profile = None if vector is None else str(vector.tolist())
+        if profile is None:  # ni intérêts ni signaux : fil chronologique
+            rows = conn.execute(ARTICLES_SQL, {"since": since}).fetchall()
+            return [{**row, "score": None} for row in rows]
+        return conn.execute(FOR_YOU_SQL, {"profile": profile, "since": since,
+                                          "user_id": user_id}).fetchall()
+
+
+# GET /users/3/votes : {article_id: "like" | "dislike"}, pour l'état des boutons 👍 / 👎
+@app.get("/users/{user_id}/votes")
+def votes(user_id: int):
+    with get_connection() as conn:
+        return get_votes(conn, user_id)
+
+
+class Vote(BaseModel):
+    article_id: int
+    vote: Literal["like", "dislike"]
+
+
+# POST /users/3/votes  {"article_id": 42, "vote": "like"} : 👍 / 👎 (recliquer annule)
+@app.post("/users/{user_id}/votes")
+def vote(user_id: int, body: Vote):
+    with get_connection() as conn:
+        check_user(conn, user_id)
+        if conn.execute("SELECT 1 FROM articles WHERE id = %s", (body.article_id,)).fetchone() is None:
+            raise HTTPException(404, "Article inconnu")
+        current = record_vote(conn, user_id, body.article_id, body.vote)
+        refresh_profile(conn, user_id)
+    return {"article_id": body.article_id, "vote": current}
+
+
+# GET /go/42?user_id=3 : lien des cartes. Note le clic, puis redirige vers la source.
+# On ne redirige que vers l'URL enregistrée en base, jamais vers une adresse passée en paramètre.
+@app.get("/go/{article_id}")
+def go(article_id: int, user_id: int | None = None):
+    with get_connection() as conn:
+        row = conn.execute("SELECT url FROM articles WHERE id = %s", (article_id,)).fetchone()
+        if row is None or not row["url"]:
+            raise HTTPException(404, "Article inconnu")
+        if user_id is not None and conn.execute(
+                "SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone():
+            record_click(conn, user_id, article_id)
+            refresh_profile(conn, user_id)
+    return RedirectResponse(row["url"], status_code=307)

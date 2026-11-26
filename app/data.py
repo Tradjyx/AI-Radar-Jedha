@@ -24,10 +24,11 @@ class ApiError(RuntimeError):
     """L'API est injoignable ou renvoie une erreur ; le message s'affiche tel quel dans le front."""
 
 
-def call_api(path, **params):
-    """GET sur l'API ; renvoie le JSON. Lève ApiError avec un message clair en cas d'échec."""
+def call_api(path, method="GET", json=None, **params):
+    """Appelle l'API ; renvoie le JSON. Lève ApiError avec un message clair en cas d'échec."""
     try:
-        response = requests.get(f"{API_URL}{path}", params=params, timeout=TIMEOUT)
+        response = requests.request(method, f"{API_URL}{path}", params=params, json=json,
+                                    timeout=TIMEOUT)
     except requests.RequestException as err:
         raise ApiError(f"L'API ne répond pas ({API_URL}). Lancez-la avec "
                        f"`uvicorn api.main:app`, ou vérifiez API_URL dans le .env.") from err
@@ -36,13 +37,40 @@ def call_api(path, **params):
     return response.json()
 
 
-def load_articles(days=None):
-    """Articles nettoyés, du plus récent au plus ancien. days=None : tout."""
-    params = {"days": days} if days else {}
-    df = pd.DataFrame(call_api("/articles", **params), columns=COLUMNS)
+def to_frame(rows, columns=COLUMNS):
+    df = pd.DataFrame(rows, columns=columns)
     # le JSON transporte les dates en texte : on les remet en dates
     df["published_at"] = pd.to_datetime(df["published_at"], utc=True)
     return df
+
+
+def load_articles(days=None):
+    """Articles nettoyés, du plus récent au plus ancien. days=None : tout."""
+    params = {"days": days} if days else {}
+    return to_frame(call_api("/articles", **params))
+
+
+def load_for_you(user_id, days=None):
+    """Fil « Pour vous » : articles triés par proximité avec le profil, colonne score en plus
+    (similarité cosinus, 1 = identique). Les articles 👎 n'y sont pas."""
+    params = {"days": days} if days else {}
+    return to_frame(call_api(f"/users/{user_id}/feed", **params), COLUMNS + ["score"])
+
+
+def load_votes(user_id):
+    """{article_id: 'like' | 'dislike'}"""
+    return {int(k): v for k, v in call_api(f"/users/{user_id}/votes").items()}
+
+
+def send_vote(user_id, article_id, vote):
+    """👍 / 👎 ; recliquer sur le même vote l'annule. Renvoie le vote en place (ou None)."""
+    body = {"article_id": int(article_id), "vote": vote}
+    return call_api(f"/users/{user_id}/votes", method="POST", json=body)["vote"]
+
+
+def click_url(article_id, user_id):
+    """Lien des cartes : passe par l'API, qui note le clic puis redirige vers la source."""
+    return f"{API_URL}/go/{int(article_id)}?user_id={int(user_id)}"
 
 
 def load_stats():
