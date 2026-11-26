@@ -29,8 +29,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 try:
-    from airflow.sdk import dag, task  # Airflow 3.x
+    from airflow.sdk import Asset as Dataset, dag, task  # Airflow 3.x
 except ImportError:
+    from airflow.datasets import Dataset  # Airflow 2.x
     from airflow.decorators import dag, task  # Airflow 2.x
 
 # Airflow n'ajoute que dags/ au chemin d'import : on ajoute la racine du projet
@@ -40,6 +41,8 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 SOURCE = "huggingface"
+# Déclenche dags/summarize/ai_radar_summarize.py quand clean réussit (même URI là-bas)
+ARTICLES = Dataset("neon://articles")
 
 
 @dag(
@@ -96,7 +99,7 @@ def ai_radar_huggingface():
         print(f"{inserted} nouveaux bruts en base, {len(articles) - inserted} ignorés")
         return inserted
 
-    @task
+    @task(outlets=[ARTICLES])
     def clean():
         """Sélectionne et nettoie les bruts HF pas encore traités, retire les doublons arXiv."""
         from core.db import get_connection
