@@ -40,6 +40,10 @@ def load_articles(days=None):
     """Articles nettoyés, du plus récent au plus ancien. days=None : tout."""
     params = {"days": days} if days else {}
     df = pd.DataFrame(call_api("/articles", **params), columns=COLUMNS)
+    # Une colonne qui mélange texte et vides (summary : seuls les papiers HF ont une fiche) reçoit
+    # NaN pour les vides. NaN passe pour vrai dans « summary or abstract » : on remet None.
+    text = [c for c in COLUMNS if c not in ("id", "published_at")]
+    df[text] = df[text].astype(object).where(df[text].notna(), None)
     # le JSON transporte les dates en texte : on les remet en dates
     df["published_at"] = pd.to_datetime(df["published_at"], utc=True)
     return df
