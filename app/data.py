@@ -37,8 +37,25 @@ def call_api(path, method="GET", json=None, **params):
     return response.json()
 
 
+def ask_radar(question):
+    """POST /chat : réponse du radar et ses sources. Délai plus long que les GET : le 1er appel charge
+    le modèle d'embeddings (~15 s). En cas d'échec, ApiError porte le message de l'API (ex. clé absente)."""
+    try:
+        response = requests.post(f"{API_URL}/chat", json={"question": question}, timeout=60)
+    except requests.RequestException as err:
+        raise ApiError(f"L'API ne répond pas ({API_URL}). Réessayez dans un instant.") from err
+    if not response.ok:
+        detail = response.json().get("detail") if "json" in response.headers.get("content-type", "") else None
+        raise ApiError(detail if isinstance(detail, str) else f"L'API a renvoyé une erreur {response.status_code}.")
+    return response.json()
+
+
 def to_frame(rows, columns=COLUMNS):
     df = pd.DataFrame(rows, columns=columns)
+    # Une colonne qui mélange texte et vides (summary : seuls les papiers HF ont une fiche) reçoit
+    # NaN pour les vides. NaN passe pour vrai dans « summary or abstract » : on remet None.
+    text = [c for c in COLUMNS if c not in ("id", "published_at")]
+    df[text] = df[text].astype(object).where(df[text].notna(), None)
     # le JSON transporte les dates en texte : on les remet en dates
     df["published_at"] = pd.to_datetime(df["published_at"], utc=True)
     return df

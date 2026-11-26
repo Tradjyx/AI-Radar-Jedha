@@ -1,2 +1,3 @@
 # Outils de test (pas installés dans l'image Airflow)
 pytest
+httpx  # TestClient de FastAPI (tests de l API)

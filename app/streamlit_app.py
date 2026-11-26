@@ -4,7 +4,7 @@ Lancement, depuis la racine du projet :
     streamlit run app/streamlit_app.py
 
 Lecture seule : l'app lit la table articles (Neon) et n'écrit rien.
-Le panneau « Demander au radar » est un emplacement : il sera branché sur le RAG.
+Le panneau « Demander au radar » envoie la question à l'API (POST /chat, voir rag/answer.py).
 """
 import html
 import sys
@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/
 
 from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
                       save_interests)
-from app.data import (ApiError, click_url, filter_articles, load_articles,  # noqa: E402
-                      load_for_you, load_stats, load_votes, send_vote)
+from app.data import (ApiError, ask_radar, click_url, filter_articles,  # noqa: E402
+                      load_articles, load_for_you, load_stats, load_votes, send_vote)
 from processing.themes import OTHER, THEMES  # noqa: E402
 
 st.set_page_config(page_title="AI Radar", page_icon="📡", layout="wide")
@@ -29,9 +29,10 @@ PERIODS = {"7 derniers jours": 7, "30 derniers jours": 30, "Tout": None}
 MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
           "nov.", "déc."]
 SOURCE_LABELS = {"arxiv": "arXiv", "huggingface": "Hugging Face"}
-SUGGESTIONS = ["Quelles sont les nouveautés sur les agents cette semaine ?",
-               "Qu'est-ce qui change côté régulation ?",
-               "Un nouveau modèle open source vaut-il le coup ?"]
+# Le chat cherche dans tout le corpus : des questions qui trouvent au moins 3 articles
+SUGGESTIONS = ["Comment donner une mémoire à long terme à un agent ?",
+               "Les juges LLM sont-ils fiables pour évaluer des modèles ?",
+               "Comment accélérer la génération de vidéo ?"]
 
 # --- Ambiances (palettes de couleurs) ------------------------------------------------------
 # Chaque ambiance remplit les variables CSS utilisées par le style plus bas.
@@ -202,14 +203,7 @@ a.card:hover .cta { text-shadow: var(--glow); }
   background: linear-gradient(140deg, var(--accent), var(--accent3) 45%, var(--line)); }
 .ask > div { background: var(--ask-bg); border-radius: 17px; padding: 18px; }
 .ask h4 { font-family: var(--display); color: var(--title); margin: 0; padding: 0; font-size: 1.2rem; }
-.ask .soon { font-family: var(--mono); font-size: .72rem; color: var(--muted); margin: 6px 0 14px; }
-.ask .soon em { color: var(--accent2); font-style: normal; }
-.ask .q { font-family: var(--mono); font-size: .8rem; color: var(--text); border: 1px solid var(--line);
-  border-radius: 10px; padding: 10px 12px; margin-top: 8px; line-height: 1.45; }
-.ask .q::before { content: "> "; color: var(--accent2); }
-.ask .q.first { border-color: var(--line-strong); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.cursor { display: inline-block; width: 8px; height: 14px; background: var(--accent2); vertical-align: -2px;
-  animation: pulse 1s steps(1) infinite; }
+.ask .soon { font-family: var(--mono); font-size: .72rem; color: var(--muted); margin: 6px 0 0; }
 footer, #MainMenu { visibility: hidden; }
 </style>
 """, unsafe_allow_html=True)
@@ -300,6 +294,16 @@ def card(n, row, colors, user_id):
   <p>{e(short_text(summary))}</p>
   {cta}
 </{tag}>"""
+
+
+def source_card(s):
+    """Source citée (fiche, sinon début de l'abstract). Le <div> évite que Markdown la mette dans un <p> qui la coupe."""
+    e = html.escape
+    date = fr_date(datetime.fromisoformat(s["published_at"])) if s["published_at"] else ""
+    return (f'<div><a class="card" href="{e(s["url"] or "")}" target="_blank" rel="noopener noreferrer" '
+            f'style="--c:var(--accent)"><div class="meta"><span class="num">[{s["n"]}]</span>'
+            f'<span>{date}</span></div><h3>{e(s["title"])}</h3>'
+            f'<p>{e(short_text(s["summary"] or s["abstract"], 160))}</p></a></div>')
 
 
 def ago(ts):
@@ -458,6 +462,17 @@ with left:
         articles = from_api(cached_articles, PERIODS[period])
     votes = from_api(cached_votes, user["id"], version)
 
+    # Filtre par source, avant les thèmes : les compteurs de thèmes suivent la source choisie
+    by_source = articles["source"].value_counts()
+    source_names = sorted(by_source.index, key=lambda s: (s != "huggingface", s))  # HF d'abord
+    source_labels = {"Toutes": f"Toutes · {len(articles)}",
+                     **{s: f"{SOURCE_LABELS.get(s, s)} · {by_source[s]}" for s in source_names}}
+    st.markdown('<div class="label">Source</div>', unsafe_allow_html=True)
+    source = st.pills("Source", ["Toutes", *source_names], default="Toutes",
+                      format_func=source_labels.get, label_visibility="collapsed") or "Toutes"
+    if source != "Toutes":
+        articles = articles[articles["source"] == source]
+
     counts = articles["theme"].fillna(OTHER).value_counts()
     theme_names = [t for t in [*THEMES, OTHER] if counts.get(t, 0)]
     options = ["Tous", *theme_names]
@@ -497,7 +512,7 @@ with center:
                 f'<div class="feed-sub"><b>{len(feed)}</b> articles · {period.lower()}{search}</div>',
                 unsafe_allow_html=True)
 
-    key = (mode, period, choice, query)
+    key = (mode, period, source, choice, query)
     if st.session_state.get("feed_key") != key:  # nouveau filtre : on repart de la 1re page
         st.session_state.feed_key, st.session_state.shown = key, PAGE_SIZE
 
@@ -528,17 +543,25 @@ with center:
             st.session_state.shown += PAGE_SIZE
             st.rerun()
 
-# --- Colonne droite : « Demander au radar » (emplacement, en attente du RAG) ----------------
+# --- Colonne droite : « Demander au radar » (réponses sourcées, via POST /chat) -------------
 
 with right:
-    questions = "".join(f'<div class="q{" first" if i == 0 else ""}">{html.escape(q)}</div>'
-                        for i, q in enumerate(SUGGESTIONS))
-    st.markdown(f"""
-<div class="ask"><div>
-  <h4>Demander au radar</h4>
-  <div class="soon"><em>bientôt</em> · réponses sourcées par les articles <span class="cursor"></span></div>
-  <div class="label">Questions suggérées</div>
-  {questions}
-</div></div>""", unsafe_allow_html=True)
-    st.text_input("Question", placeholder="> Posez une question sur l'actu IA…",
-                  disabled=True, label_visibility="collapsed")
+    st.markdown('<div class="ask"><div><h4>Demander au radar</h4><div class="soon">'
+                'réponses sourcées par les articles du radar</div></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="label">Questions suggérées</div>', unsafe_allow_html=True)
+    clicked = [q for q in SUGGESTIONS if st.button(q, use_container_width=True)]
+    # chat_input et les boutons ne renvoient la question qu'une fois : pas de nouvel appel au rerun
+    typed = (st.chat_input("Posez une question sur l'actu IA…", max_chars=500) or "").strip()
+    question = typed or next(iter(clicked), None)
+    if question:
+        with st.spinner("Le radar cherche dans ses articles…"):
+            try:
+                st.session_state.setdefault("chat", []).insert(0, (question, ask_radar(question)))
+            except ApiError as err:
+                st.error(str(err))
+    # Chaque question est indépendante ; l'historique ne vit que le temps de la session
+    for asked, reply in st.session_state.get("chat", []):
+        st.markdown(f'<div style="font-weight:600;color:var(--title)">{html.escape(asked)}</div>',
+                    unsafe_allow_html=True)  # en HTML : la question s'affiche telle quelle
+        st.markdown(reply["answer"].replace("$", r"\$"))  # $ : sinon Streamlit l'affiche en formule
+        st.markdown("".join(source_card(s) for s in reply["sources"]), unsafe_allow_html=True)
