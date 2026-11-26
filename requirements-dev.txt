@@ -1,0 +1,2 @@
+# Outils de test (pas installés dans l'image Airflow)
+pytest

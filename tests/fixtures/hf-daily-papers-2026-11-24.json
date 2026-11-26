@@ -1,0 +1,680 @@
+[
+ {
+  "paper": {
+   "id": "2611.29897",
+   "authors": [
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed1",
+     "name": "Yue Huang",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed2",
+     "name": "Tianshan Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed3",
+     "user": {
+      "_id": "64ec877bb93654d4ca5c92e9",
+      "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/64ec877bb93654d4ca5c92e9/Tj6F58adBU7n1uUC8qwQH.jpeg",
+      "isPro": true,
+      "fullname": "Zeyu Zhang",
+      "user": "SteveZeyuZhang",
+      "type": "user",
+      "name": "SteveZeyuZhang"
+     },
+     "name": "Zeyu Zhang",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-24T08:45:05.290Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed4",
+     "name": "Jayeon Kang",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed5",
+     "name": "Akide Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed6",
+     "name": "Sungjoon Choi",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed7",
+     "name": "Dacheng Tao",
+     "hidden": false
+    },
+    {
+     "_id": "6b051f8ce7a4376c42cc8ed8",
+     "name": "Hao Tang",
+     "hidden": false
+    }
+   ],
+   "mediaUrls": [
+    "https://cdn-uploads.huggingface.co/production/uploads/64ec877bb93654d4ca5c92e9/ojKF20K9uqgjIM4sGJPO6.mp4"
+   ],
+   "publishedAt": "2026-11-23T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-24T00:00:00.000Z",
+   "title": "Motion Mamba 2.0: Autoregressive Diffusion Mamba for Long-Horizon Humanoid Control",
+   "submittedOnDailyBy": {
+    "_id": "64ec877bb93654d4ca5c92e9",
+    "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/64ec877bb93654d4ca5c92e9/Tj6F58adBU7n1uUC8qwQH.jpeg",
+    "isPro": true,
+    "fullname": "Zeyu Zhang",
+    "user": "SteveZeyuZhang",
+    "type": "user",
+    "name": "SteveZeyuZhang"
+   },
+   "summary": "Long-horizon, real-time controllable motion generation is essential for interactive animation and humanoid robotics, where an agent must respond to changing instructions and spatial goals while moving. Existing autoregressive diffusion methods generate motion incrementally, but bounded attention caches limit access to distant history, while repeated denoising introduces substantial inference overhead. We present Motion Mamba 2.0, a Mamba-based root-body diffusion architecture that integrates local attention, resumable recurrent states, and persistent content memory (PCM) for long-horizon controllable motion generation. PCM transforms compressed motion history from Mamba recurrent states, together with state changes and text-conditioned features, into dynamically updated content slots accessible to local attention. To enable efficient inference, we further develop an execution scheme tailored to this architecture, combining CUDA Graph replay, fused kernels, and execution-flow simplification while preserving the canonical history update. Evaluations on retargeted HiPHI demonstrate accurate terminal control over rollouts of up to 39.52 s, while short-horizon comparisons on BONES Seed and retargeted HumanML3D show that the model also retains strong spatial control and text-motion matching. On an RTX 4090, the optimized execution reduces median complete-window latency from 1685.35 to 276.14 ms, achieving a median paired speedup of 6.138times while preserving identical outputs and committed states in the tested rollouts. Moreover, we conduct extensive real-world evaluation on the Unitree G1, demonstrating sequential text-guided action composition, expressive motion, and interactive locomotion through keyboard and mouse control.",
+   "upvotes": 194,
+   "discussionId": "6b051f8ce7a4376c42cc8ed9",
+   "projectPage": "https://aigeeksgroup.github.io/MotionMamba2.0/",
+   "githubRepo": "https://github.com/AIGeeksGroup/MotionMamba2.0",
+   "githubRepoAddedBy": "user",
+   "githubStars": 29,
+   "organization": {
+    "_id": "61dcd8e344f59573371b5cb6",
+    "name": "PekingUniversity",
+    "fullname": "Peking University",
+    "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/vavgrBsnkSejriUF4lXDE.png"
+   }
+  },
+  "publishedAt": "2026-11-22T19:00:00.000Z",
+  "title": "Motion Mamba 2.0: Autoregressive Diffusion Mamba for Long-Horizon Humanoid Control",
+  "summary": "Long-horizon, real-time controllable motion generation is essential for interactive animation and humanoid robotics, where an agent must respond to changing instructions and spatial goals while moving. Existing autoregressive diffusion methods generate motion incrementally, but bounded attention caches limit access to distant history, while repeated denoising introduces substantial inference overhead. We present Motion Mamba 2.0, a Mamba-based root-body diffusion architecture that integrates local attention, resumable recurrent states, and persistent content memory (PCM) for long-horizon controllable motion generation. PCM transforms compressed motion history from Mamba recurrent states, together with state changes and text-conditioned features, into dynamically updated content slots accessible to local attention. To enable efficient inference, we further develop an execution scheme tailored to this architecture, combining CUDA Graph replay, fused kernels, and execution-flow simplification while preserving the canonical history update. Evaluations on retargeted HiPHI demonstrate accurate terminal control over rollouts of up to 39.52 s, while short-horizon comparisons on BONES Seed and retargeted HumanML3D show that the model also retains strong spatial control and text-motion matching. On an RTX 4090, the optimized execution reduces median complete-window latency from 1685.35 to 276.14 ms, achieving a median paired speedup of 6.138times while preserving identical outputs and committed states in the tested rollouts. Moreover, we conduct extensive real-world evaluation on the Unitree G1, demonstrating sequential text-guided action composition, expressive motion, and interactive locomotion through keyboard and mouse control.",
+  "mediaUrls": [
+   "https://cdn-uploads.huggingface.co/production/uploads/64ec877bb93654d4ca5c92e9/ojKF20K9uqgjIM4sGJPO6.mp4"
+  ],
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.29897.png",
+  "numComments": 3,
+  "submittedBy": {
+   "_id": "64ec877bb93654d4ca5c92e9",
+   "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/64ec877bb93654d4ca5c92e9/Tj6F58adBU7n1uUC8qwQH.jpeg",
+   "fullname": "Zeyu Zhang",
+   "name": "SteveZeyuZhang",
+   "type": "user",
+   "isPro": true,
+   "isHf": false,
+   "isHfAdmin": false,
+   "isMod": false,
+   "followerCount": 18,
+   "isUserFollowing": false
+  },
+  "organization": {
+   "_id": "61dcd8e344f59573371b5cb6",
+   "name": "PekingUniversity",
+   "fullname": "Peking University",
+   "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/vavgrBsnkSejriUF4lXDE.png"
+  },
+  "isAuthorParticipating": true
+ },
+ {
+  "paper": {
+   "id": "2611.30989",
+   "authors": [
+    {
+     "_id": "6b052d3ae7a4376c42cc8fc9",
+     "user": {
+      "_id": "6b02855c39f517a17614940a",
+      "avatarUrl": "/avatars/58f0bd2a31f98cefe724f79310af892c.svg",
+      "isPro": false,
+      "fullname": "Zhou Xinyang",
+      "user": "xyangzhou",
+      "type": "user",
+      "name": "xyangzhou"
+     },
+     "name": "Xinyang Zhou",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-24T08:45:05.354Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b052d3ae7a4376c42cc8fca",
+     "user": {
+      "_id": "6706ab1168e9971e91bad6f7",
+      "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/no-auth/tWSXpBEAm0d8gTDWFRxTS.png",
+      "isPro": false,
+      "fullname": "Qi Li",
+      "user": "LIQIIIII",
+      "type": "user",
+      "name": "LIQIIIII"
+     },
+     "name": "Qi Li",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-24T08:45:05.362Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b052d3ae7a4376c42cc8fcb",
+     "name": "Xinchao Wang",
+     "hidden": false
+    }
+   ],
+   "mediaUrls": [
+    "https://cdn-uploads.huggingface.co/production/uploads/6706ab1168e9971e91bad6f7/m1KBXMUNuBsaJWpMByiMn.mp4"
+   ],
+   "publishedAt": "2026-11-23T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-24T00:00:00.000Z",
+   "title": "WorldLeague: Benchmarking Physical Agency",
+   "submittedOnDailyBy": {
+    "_id": "6706ab1168e9971e91bad6f7",
+    "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/no-auth/tWSXpBEAm0d8gTDWFRxTS.png",
+    "isPro": false,
+    "fullname": "Qi Li",
+    "user": "LIQIIIII",
+    "type": "user",
+    "name": "LIQIIIII"
+   },
+   "summary": "AI systems can now operate Blender, follow instructions in complex video games, and manipulate objects with robot arms. What range of physical goals can today's AI systems achieve autonomously? Answering this question requires testing systems on tasks that demand different combinations of perception, memory, planning, and action. We introduce WorldLeague, a benchmark that compares AI systems on a common set of 60 simulated robot tasks by measuring progress toward each task's physical goal from the robot's trajectory. Robots explore scenes to gather evidence in WorldSeek, rearrange objects in WorldShape, and adapt to changes in WorldShift. Tying these goals to a single control interface limits which AI systems can be compared. In WorldLeague, vision-language models (VLMs) choose targets and motions, while vision-language-action models (VLAs) and world-action models (WAMs) use their native controls. For each of six capability dimensions, we measure how much progress a system makes toward its goals (Interactive Score) and how often it achieves them (physical success rate). Together, these measures form the system's Physical Agency Profile. Among 13 representative AI systems, Claude Fable 5.2 achieves 13 of the 60 goals and earns the highest mean Interactive Score (28.58/100). Fable leads in four dimensions, while GPT-6.1-Sol and GPT-6-Astra tie for first on rule-following tasks. Even when VLMs answer every final question correctly, they receive an Interactive Score of zero in 71.8\\% of those episodes. WorldLeague gives Embodied AI, Physical AI, and Agentic AI a shared basis for comparing what AI systems achieve autonomously, from partial progress toward a physical goal to full goal completion. Project Webpage: https://xyangzhou.github.io/WorldLeague",
+   "upvotes": 135,
+   "discussionId": "6b052d3ae7a4376c42cc8fcc",
+   "projectPage": "https://xyangzhou.github.io/WorldLeague/",
+   "githubRepo": "https://github.com/xyangzhou/WorldLeague",
+   "githubRepoAddedBy": "user",
+   "ai_summary": "WorldLeague benchmarks 13 AI systems on 60 simulated robot tasks spanning exploration, rearrangement, and adaptation, measuring progress and success to compare autonomous physical goal achievement.",
+   "ai_keywords": [
+    "vision-language models",
+    "vision-language-action models",
+    "world-action models",
+    "embodied AI",
+    "physical AI",
+    "agentic AI"
+   ],
+   "ai_summary_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "githubStars": 18,
+   "organization": {
+    "_id": "6508ab2b349930913196378b",
+    "name": "NationalUniversityofSingapore",
+    "fullname": "National University of Singapore",
+    "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/630ca0817dacb93b33506ce7/ZYUmpSMsa5Whihw3me2Bw.png"
+   }
+  },
+  "publishedAt": "2026-11-22T19:00:00.000Z",
+  "title": "WorldLeague: Benchmarking Physical Agency",
+  "summary": "AI systems can now operate Blender, follow instructions in complex video games, and manipulate objects with robot arms. What range of physical goals can today's AI systems achieve autonomously? Answering this question requires testing systems on tasks that demand different combinations of perception, memory, planning, and action. We introduce WorldLeague, a benchmark that compares AI systems on a common set of 60 simulated robot tasks by measuring progress toward each task's physical goal from the robot's trajectory. Robots explore scenes to gather evidence in WorldSeek, rearrange objects in WorldShape, and adapt to changes in WorldShift. Tying these goals to a single control interface limits which AI systems can be compared. In WorldLeague, vision-language models (VLMs) choose targets and motions, while vision-language-action models (VLAs) and world-action models (WAMs) use their native controls. For each of six capability dimensions, we measure how much progress a system makes toward its goals (Interactive Score) and how often it achieves them (physical success rate). Together, these measures form the system's Physical Agency Profile. Among 13 representative AI systems, Claude Fable 5.2 achieves 13 of the 60 goals and earns the highest mean Interactive Score (28.58/100). Fable leads in four dimensions, while GPT-6.1-Sol and GPT-6-Astra tie for first on rule-following tasks. Even when VLMs answer every final question correctly, they receive an Interactive Score of zero in 71.8\\% of those episodes. WorldLeague gives Embodied AI, Physical AI, and Agentic AI a shared basis for comparing what AI systems achieve autonomously, from partial progress toward a physical goal to full goal completion. Project Webpage: https://xyangzhou.github.io/WorldLeague",
+  "mediaUrls": [
+   "https://cdn-uploads.huggingface.co/production/uploads/6706ab1168e9971e91bad6f7/m1KBXMUNuBsaJWpMByiMn.mp4"
+  ],
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.30989.png",
+  "numComments": 2,
+  "submittedBy": {
+   "_id": "6706ab1168e9971e91bad6f7",
+   "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/no-auth/tWSXpBEAm0d8gTDWFRxTS.png",
+   "fullname": "Qi Li",
+   "name": "LIQIIIII",
+   "type": "user",
+   "isPro": false,
+   "isHf": false,
+   "isHfAdmin": false,
+   "isMod": false,
+   "followerCount": 15,
+   "isUserFollowing": false
+  },
+  "organization": {
+   "_id": "6508ab2b349930913196378b",
+   "name": "NationalUniversityofSingapore",
+   "fullname": "National University of Singapore",
+   "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/630ca0817dacb93b33506ce7/ZYUmpSMsa5Whihw3me2Bw.png"
+  },
+  "isAuthorParticipating": true
+ },
+ {
+  "paper": {
+   "id": "2611.30254",
+   "authors": [
+    {
+     "_id": "6b05b41ffde7ee01745cfde1",
+     "name": "Innata Team",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde2",
+     "name": "Yu Bai",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde3",
+     "name": "Ziyi Bai",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde4",
+     "name": "Yuxuan Cai",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde5",
+     "name": "Chenrui He",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde6",
+     "name": "Wenhao Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde7",
+     "name": "Zhe Lin",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde8",
+     "name": "Heng Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfde9",
+     "name": "Hai Yuan",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdea",
+     "name": "Zhiwei Yu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdeb",
+     "user": {
+      "_id": "65a63858d55515532b1da6b5",
+      "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/65a63858d55515532b1da6b5/_h1gPEHinsgifApzWzBlE.jpeg",
+      "isPro": false,
+      "fullname": "Yuanhang Zhang",
+      "user": "sailordiary",
+      "type": "user",
+      "name": "sailordiary"
+     },
+     "name": "Yuanhang Zhang",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-25T08:45:05.252Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdec",
+     "name": "Luyou Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfded",
+     "name": "Tiezhu Gao",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdee",
+     "name": "Zheng Geng",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdef",
+     "name": "Jinbang Guo",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf0",
+     "name": "Dongxu Han",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf1",
+     "name": "Diqi He",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf2",
+     "user": {
+      "_id": "61e52be53d6dbb1da842316a",
+      "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/61e52be53d6dbb1da842316a/gx0WGPcOCClXPymoKglc4.jpeg",
+      "isPro": false,
+      "fullname": "Börje Karlsson",
+      "user": "tellarin",
+      "type": "user",
+      "name": "tellarin"
+     },
+     "name": "Börje F. Karlsson",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-25T00:45:04.641Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf3",
+     "name": "Jintao Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf4",
+     "name": "Zhiyu Li",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf5",
+     "name": "Xiongkun Linghu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf6",
+     "name": "Guang Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf7",
+     "name": "You Liu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf8",
+     "name": "Zhen Luo",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdf9",
+     "name": "Mengsi Lyu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdfa",
+     "name": "Yufeng Lyu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdfb",
+     "name": "Zheng Lyu",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdfc",
+     "name": "Quanyue Ma",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdfd",
+     "name": "Chunlei Men",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdfe",
+     "name": "Ziqiang Ni",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfdff",
+     "name": "Tengfei Pan",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe00",
+     "name": "Yijun Shen",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe01",
+     "name": "Liang Sun",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe02",
+     "name": "Shaoxuan Xie",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe03",
+     "name": "Xiang Yang",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe04",
+     "name": "Guocai Yao",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe05",
+     "name": "Hongjun Zhang",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe06",
+     "name": "Yingli Zhao",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe07",
+     "name": "Yonghua Lin",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe08",
+     "name": "Zhongyuan Wang",
+     "hidden": false
+    },
+    {
+     "_id": "6b05b41ffde7ee01745cfe09",
+     "user": {
+      "_id": "639005861c5a6237272557d1",
+      "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/1670382915881-noauth.jpeg",
+      "isPro": false,
+      "fullname": "Huan Yang",
+      "user": "hyang0511",
+      "type": "user",
+      "name": "hyang0511"
+     },
+     "name": "Huan Yang",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-25T08:45:05.261Z",
+     "hidden": false
+    }
+   ],
+   "mediaUrls": [
+    "https://cdn-uploads.huggingface.co/production/uploads/639005861c5a6237272557d1/smiKmZ3aTTnWwAER-8Jyp.mp4"
+   ],
+   "publishedAt": "2026-11-23T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-24T00:00:00.000Z",
+   "title": "Innata-0: A Native Embodied World System with Model-Agent Co-Design",
+   "submittedOnDailyBy": {
+    "_id": "639005861c5a6237272557d1",
+    "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/1670382915881-noauth.jpeg",
+    "isPro": false,
+    "fullname": "Huan Yang",
+    "user": "hyang0511",
+    "type": "user",
+    "name": "hyang0511"
+   },
+   "summary": "The physical world is open-ended, dynamic, and partially observable. While foundation models have advanced embodied intelligence, standalone models struggle with long-horizon execution, and simply integrating models with agents may lead to inconsistencies between planning and physical control. To support reliable and adaptive behaviors in the physical world, we introduce Innata-0, a native embodied world system. Innata-0 jointly designs an embodied world-action model and an agent to combine their complementary strengths. The model, Innata-0-WAM, adopts a tri-tower Mixture-of-Transformers architecture that integrates understanding, prediction, and action generation. The agent, Innata-0-Agent, coordinates long-horizon execution through memory, verification, and recovery. A co-design protocol is further proposed to align model training with agent execution and leverage validated experiences to support subsequent adaptation and model improvement. Extensive evaluations demonstrate strong embodied capabilities across understanding, world prediction, and robotic manipulation. Innata-0 represents our first step toward physical intelligence, and we see it as the beginning of a much longer journey.",
+   "upvotes": 42,
+   "discussionId": "6b05b420fde7ee01745cfe0a",
+   "projectPage": "https://baai-eai.github.io/innata-0/",
+   "ai_summary": "Innata-0 is a native embodied world system that co-designs a world-action model and an agent to enable reliable long-horizon physical behaviors through integrated understanding, prediction, action generation, memory, verification, and recovery.",
+   "ai_keywords": [
+    "foundation models",
+    "embodied intelligence",
+    "embodied world-action model",
+    "tri-tower Mixture-of-Transformers architecture",
+    "action generation",
+    "long-horizon execution",
+    "co-design protocol",
+    "world prediction",
+    "robotic manipulation"
+   ],
+   "ai_summary_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "organization": {
+    "_id": "61be9739d2f9358e24ca0a4f",
+    "name": "BAAI",
+    "fullname": "Beijing Academy of Artificial Intelligence",
+    "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/1664511063789-632c234f42c386ebd2710434.png"
+   }
+  },
+  "publishedAt": "2026-11-22T19:00:00.000Z",
+  "title": "Innata-0: A Native Embodied World System with Model-Agent Co-Design",
+  "summary": "The physical world is open-ended, dynamic, and partially observable. While foundation models have advanced embodied intelligence, standalone models struggle with long-horizon execution, and simply integrating models with agents may lead to inconsistencies between planning and physical control. To support reliable and adaptive behaviors in the physical world, we introduce Innata-0, a native embodied world system. Innata-0 jointly designs an embodied world-action model and an agent to combine their complementary strengths. The model, Innata-0-WAM, adopts a tri-tower Mixture-of-Transformers architecture that integrates understanding, prediction, and action generation. The agent, Innata-0-Agent, coordinates long-horizon execution through memory, verification, and recovery. A co-design protocol is further proposed to align model training with agent execution and leverage validated experiences to support subsequent adaptation and model improvement. Extensive evaluations demonstrate strong embodied capabilities across understanding, world prediction, and robotic manipulation. Innata-0 represents our first step toward physical intelligence, and we see it as the beginning of a much longer journey.",
+  "mediaUrls": [
+   "https://cdn-uploads.huggingface.co/production/uploads/639005861c5a6237272557d1/smiKmZ3aTTnWwAER-8Jyp.mp4"
+  ],
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.30254.png",
+  "numComments": 3,
+  "submittedBy": {
+   "_id": "639005861c5a6237272557d1",
+   "avatarUrl": "https://cdn-avatars.huggingface.co/v1/production/uploads/1670382915881-noauth.jpeg",
+   "fullname": "Huan Yang",
+   "name": "hyang0511",
+   "type": "user",
+   "isPro": false,
+   "isHf": false,
+   "isHfAdmin": false,
+   "isMod": false,
+   "followerCount": 8,
+   "isUserFollowing": false
+  },
+  "organization": {
+   "_id": "61be9739d2f9358e24ca0a4f",
+   "name": "BAAI",
+   "fullname": "Beijing Academy of Artificial Intelligence",
+   "avatar": "https://cdn-avatars.huggingface.co/v1/production/uploads/1664511063789-632c234f42c386ebd2710434.png"
+  },
+  "isAuthorParticipating": true
+ },
+ {
+  "paper": {
+   "id": "2611.26103",
+   "authors": [
+    {
+     "_id": "6b004a15521eceac6cdcfff9",
+     "user": {
+      "_id": "69a6416a2b107cf2a4d1fdc3",
+      "avatarUrl": "/avatars/c3374e851c7cc973df1807d7a1424b2e.svg",
+      "isPro": false,
+      "fullname": "zhengtu",
+      "user": "zhengtu666",
+      "type": "user",
+      "name": "zhengtu666"
+     },
+     "name": "Zhengtu Liang",
+     "status": "claimed_verified",
+     "statusLastChangedAt": "2026-11-23T18:04:09.900Z",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdcfffa",
+     "name": "Qiwei Liang",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdcfffb",
+     "name": "Tao Lin",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdcfffc",
+     "name": "Shihang Weng",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdcfffd",
+     "name": "Boyang Cai",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdcfffe",
+     "name": "Xiangyu Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdcffff",
+     "name": "Yikeng Chen",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdd0000",
+     "name": "Jiaming Liang",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdd0001",
+     "name": "Bohan Tan",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdd0002",
+     "name": "Yu Yan",
+     "hidden": false
+    },
+    {
+     "_id": "6b004a15521eceac6cdd0003",
+     "name": "Renjing Xu",
+     "hidden": false
+    }
+   ],
+   "mediaUrls": [
+    "https://cdn-uploads.huggingface.co/production/uploads/69a6416a2b107cf2a4d1fdc3/b3tkCfTIsXeI7M_c7qcsk.mp4"
+   ],
+   "publishedAt": "2026-11-19T00:00:00.000Z",
+   "submittedOnDailyAt": "2026-11-24T00:00:00.000Z",
+   "title": "UniVEP: Unifying Velocity and Endpoint Prediction for Robot Manipulation",
+   "submittedOnDailyBy": {
+    "_id": "69a6416a2b107cf2a4d1fdc3",
+    "avatarUrl": "/avatars/c3374e851c7cc973df1807d7a1424b2e.svg",
+    "isPro": false,
+    "fullname": "zhengtu",
+    "user": "zhengtu666",
+    "type": "user",
+    "name": "zhengtu666"
+   },
+   "summary": "Flow-matching robot policies usually use one prediction target throughout action generation, even though recovering actions from noise and polishing nearly clean actions bring different challenges. We systematically compare velocity prediction (V), endpoint prediction (X), and velocity-weighted endpoint prediction (X--V) across multiple robot policies, benchmarks, and inference budgets. On StarVLA and LiLa-WAM, X--V works best for few-step generation, while V gains more from iterative refinement. We further uncover their complementary strengths across noise levels: clean actions have concentrated covariance spectra, endpoint predictions stay more stable under high noise, and velocity predictions offer more accurate corrections near clean actions. Inspired by these findings, we introduce UniVEP, which learns both prediction targets together with consistency supervision and switches from endpoint recovery to velocity refinement as noise drops. Each step only needs one network run, and joint training also boosts single-step endpoint generation. Tests on simulated and real-world manipulation show better success rates and efficiency. On RoboTwin, UniVEP hits 61.36% success with one StarVLA run, beating the best single-target baseline at sixteen runs (59.96%). With LiLa-WAM, two runs outperform the best sixteen-step single-target baseline and cut inference latency by 77.1%.",
+   "upvotes": 0,
+   "discussionId": "6b004a16521eceac6cdd0004",
+   "projectPage": "https://tutuliang904.github.io/UniVEP/",
+   "ai_summary": "UniVEP combines endpoint and velocity prediction with consistency supervision and switches from endpoint recovery to velocity refinement as noise decreases, improving success and efficiency in few-step robot action generation.",
+   "ai_keywords": [
+    "flow-matching robot policies",
+    "velocity prediction",
+    "endpoint prediction",
+    "velocity-weighted endpoint prediction",
+    "StarVLA",
+    "LiLa-WAM",
+    "few-step generation",
+    "iterative refinement",
+    "covariance spectra",
+    "consistency supervision",
+    "endpoint recovery",
+    "velocity refinement",
+    "single-step endpoint generation",
+    "RoboTwin"
+   ],
+   "ai_summary_model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "organization": {
+    "_id": "65ad19cac14c3cf579ad9b68",
+    "name": "HKUSTGZ",
+    "fullname": "HKUSTGZ",
+    "avatar": "https://www.gravatar.com/avatar/70f662accc42fce026543de48099c80f?d=retro&size=100"
+   }
+  },
+  "publishedAt": "2026-11-18T19:00:00.000Z",
+  "title": "UniVEP: Unifying Velocity and Endpoint Prediction for Robot Manipulation",
+  "summary": "Flow-matching robot policies usually use one prediction target throughout action generation, even though recovering actions from noise and polishing nearly clean actions bring different challenges. We systematically compare velocity prediction (V), endpoint prediction (X), and velocity-weighted endpoint prediction (X--V) across multiple robot policies, benchmarks, and inference budgets. On StarVLA and LiLa-WAM, X--V works best for few-step generation, while V gains more from iterative refinement. We further uncover their complementary strengths across noise levels: clean actions have concentrated covariance spectra, endpoint predictions stay more stable under high noise, and velocity predictions offer more accurate corrections near clean actions. Inspired by these findings, we introduce UniVEP, which learns both prediction targets together with consistency supervision and switches from endpoint recovery to velocity refinement as noise drops. Each step only needs one network run, and joint training also boosts single-step endpoint generation. Tests on simulated and real-world manipulation show better success rates and efficiency. On RoboTwin, UniVEP hits 61.36% success with one StarVLA run, beating the best single-target baseline at sixteen runs (59.96%). With LiLa-WAM, two runs outperform the best sixteen-step single-target baseline and cut inference latency by 77.1%.",
+  "mediaUrls": [
+   "https://cdn-uploads.huggingface.co/production/uploads/69a6416a2b107cf2a4d1fdc3/b3tkCfTIsXeI7M_c7qcsk.mp4"
+  ],
+  "thumbnail": "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2611.26103.png",
+  "numComments": 2,
+  "submittedBy": {
+   "_id": "69a6416a2b107cf2a4d1fdc3",
+   "avatarUrl": "/avatars/c3374e851c7cc973df1807d7a1424b2e.svg",
+   "fullname": "zhengtu",
+   "name": "zhengtu666",
+   "type": "user",
+   "isPro": false,
+   "isHf": false,
+   "isHfAdmin": false,
+   "isMod": false,
+   "isUserFollowing": false
+  },
+  "organization": {
+   "_id": "65ad19cac14c3cf579ad9b68",
+   "name": "HKUSTGZ",
+   "fullname": "HKUSTGZ",
+   "avatar": "https://www.gravatar.com/avatar/70f662accc42fce026543de48099c80f?d=retro&size=100"
+  },
+  "isAuthorParticipating": true
+ }
+]

@@ -1,0 +1,311 @@
+"""Tests hors ligne de la source Hugging Face : collecteur et règles de sélection du nettoyage.
+
+Ni réseau ni Neon : l'API est remplacée par une fonction `get` factice, la base par une fausse
+connexion qui imite les quelques requêtes de processing/clean.py.
+La fixture contient 4 papiers du 24/11/2026, tels que l'API les renvoie.
+
+Lancement : python -m pytest tests/test_huggingface.py
+"""
+import copy
+import json
+import random
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from core.db import REQUIRED_FIELDS
+from ingestion import huggingface as hf
+from processing import clean
+
+FIXTURE = Path(__file__).parent / "fixtures" / "hf-daily-papers-2026-11-24.json"
+DAY = date(2026, 11, 24)  # un mardi
+
+
+@pytest.fixture
+def items():
+    return json.loads(FIXTURE.read_text())
+
+
+# --- API factice -----------------------------------------------------------------------------
+
+class FakeResponse:
+    def __init__(self, data, status=200):
+        self.data, self.status_code = data, status
+
+    def json(self):
+        return self.data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class FakeApi:
+    """Remplace requests.get : la fixture pour le 24/11 (paginée), une liste vide les autres jours.
+    `statuses` : codes d'erreur à renvoyer d'abord (ex. [429])."""
+
+    def __init__(self, items, statuses=()):
+        self.items, self.statuses, self.calls = items, list(statuses), []
+
+    def __call__(self, url, params, headers, timeout):
+        self.calls.append({"url": url, "params": dict(params), "headers": headers})
+        if self.statuses:
+            return FakeResponse(None, self.statuses.pop(0))
+        data = self.items if params["date"] == DAY.isoformat() else []
+        start = params["p"] * params["limit"]
+        return FakeResponse(data[start:start + params["limit"]])
+
+
+# --- Collecteur : payload --------------------------------------------------------------------
+
+def test_to_article_maps_fields(items):
+    item = items[0]  # 194 votes, sans ai_summary
+    paper = item["paper"]
+    a = hf.to_article(item, DAY)
+    assert a["external_id"] == a["arxiv_id"] == paper["id"] == "2611.29897"
+    assert a["title"] == paper["title"]
+    assert a["content"] == paper["summary"]
+    assert a["authors"] == [au["name"] for au in paper["authors"]]
+    assert a["categories"] is None and a["primary_category"] is None
+    assert a["url"] == "https://huggingface.co/papers/2611.29897"
+    assert a["pdf_url"] == "https://arxiv.org/pdf/2611.29897"
+    assert a["published_at"] == paper["submittedOnDailyAt"]
+    assert a["upvotes"] == 194
+    assert a["ai_summary"] is None
+    assert a["github_repo"] == paper["githubRepo"]
+    assert a["hf_date"] == "2026-11-24"
+    assert a["raw"] is item
+
+
+def test_to_article_keeps_ai_summary_and_keywords(items):
+    item = next(it for it in items if it["paper"].get("ai_summary"))
+    a = hf.to_article(item, DAY)
+    assert a["ai_summary"] == item["paper"]["ai_summary"]
+    assert a["ai_keywords"] == item["paper"].get("ai_keywords", [])
+
+
+def test_payload_respects_db_contract(items):
+    for item in items:
+        a = hf.to_article(item, DAY)
+        for field in REQUIRED_FIELDS:
+            assert a[field], f"{field} vide pour {a['external_id']}"
+        json.dumps(a, default=str)  # stockable tel quel dans payload (JSONB)
+
+
+def test_published_at_falls_back_to_arxiv_date(items):
+    item = copy.deepcopy(items[0])
+    del item["paper"]["submittedOnDailyAt"]
+    assert hf.to_article(item, DAY)["published_at"] == item["paper"]["publishedAt"]
+
+
+# --- Collecteur : appels à l'API -------------------------------------------------------------
+
+def test_one_call_per_day_with_pause_and_user_agent(items):
+    api, sleeps = FakeApi(items), []
+    days = hf.days_between(date(2026, 11, 22), DAY)  # dimanche, lundi, mardi
+    articles = hf.fetch_huggingface(days, get=api, sleep=sleeps.append)
+    assert [c["params"]["date"] for c in api.calls] == ["2026-11-22", "2026-11-23", "2026-11-24"]
+    assert all(c["headers"]["User-Agent"] == "ai-radar-student-project" for c in api.calls)
+    assert sleeps == [hf.PAUSE, hf.PAUSE]
+    assert [a["external_id"] for a in articles] == [it["paper"]["id"] for it in items]
+    assert {a["hf_date"] for a in articles} == {"2026-11-24"}
+
+
+def test_day_is_paginated(items, monkeypatch):
+    monkeypatch.setattr(hf, "PAGE_SIZE", 3)  # 4 papiers -> pages de 3 et 1
+    api, sleeps = FakeApi(items), []
+    assert len(hf.fetch_day(DAY, get=api, sleep=sleeps.append)) == 4
+    assert [c["params"]["p"] for c in api.calls] == [0, 1]
+    assert sleeps == [hf.PAUSE]
+
+
+def test_retries_on_rate_limit(items):
+    api, sleeps = FakeApi(items, statuses=[429]), []
+    assert len(hf.fetch_day(DAY, get=api, sleep=sleeps.append)) == 4
+    assert sleeps == [hf.RETRY_WAIT]
+
+
+def test_weekend_is_empty_not_an_error(items):
+    saturday, monday = date(2026, 11, 21), date(2026, 11, 23)
+    assert hf.fetch_huggingface([saturday], get=FakeApi(items), sleep=lambda s: None) == []
+    assert not hf.is_suspicious_empty(saturday, [])
+    assert hf.is_suspicious_empty(monday, [])
+
+
+def test_default_day_is_j_minus_3_in_utc():
+    paris = timezone(timedelta(hours=1))
+    assert hf.default_day(datetime(2026, 11, 26, 1, 0, tzinfo=paris)) == date(2026, 11, 23)
+    # 00:30 à Paris : encore le 25 en UTC
+    assert hf.default_day(datetime(2026, 11, 26, 0, 30, tzinfo=paris)) == date(2026, 11, 22)
+
+
+def test_days_between_is_inclusive():
+    assert hf.days_between(date(2026, 6, 1), date(2026, 6, 3)) == [
+        date(2026, 6, 1), date(2026, 6, 2), date(2026, 6, 3)]
+    assert hf.days_between(DAY, DAY) == [DAY]
+    with pytest.raises(ValueError):
+        hf.days_between(DAY, DAY - timedelta(days=1))
+
+
+def test_dry_run_lists_papers_by_votes(items):
+    articles = [hf.to_article(it, DAY) for it in items]
+    random.Random(0).shuffle(articles)
+    lines = hf.ranked_lines(articles, threshold=50)
+    votes = [int(line.split()[0]) for line in lines]
+    assert votes == sorted(votes, reverse=True) == [194, 135, 42, 0]
+    assert ["✓" in line for line in lines] == [True, True, False, False]
+
+
+def test_main_dry_run_on_a_weekend(items, monkeypatch, capsys):
+    monkeypatch.setattr(hf.requests, "get", FakeApi(items))
+    monkeypatch.setattr(sys, "argv", ["huggingface", "--dry-run", "--date", "2026-11-21"])
+    hf.main()
+    out = capsys.readouterr().out
+    assert "2026-11-21 (sam) : 0 papiers" in out
+    assert "rien n'a été écrit" in out
+
+
+# --- Nettoyage : règles de sélection ---------------------------------------------------------
+
+def test_selection_issues():
+    hf_ids = {"2611.29897"}
+    votes = clean.votes_reason(50)
+    assert clean.selection_issues("huggingface", "2611.29897", 194, hf_ids) == []
+    assert clean.selection_issues("huggingface", "2611.00002", 50, hf_ids) == []
+    assert clean.selection_issues("huggingface", "2611.00002", 49, hf_ids) == [votes]
+    assert clean.selection_issues("huggingface", "2611.00002", None, hf_ids) == [votes]
+    assert clean.selection_issues("arxiv", "2611.29897", None, hf_ids) == [clean.DUPLICATE_REASON]
+    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids) == []
+    assert clean.selection_issues("hackernews", "2611.29897", None, hf_ids) == []
+
+
+# --- Nettoyage : process() sur une fausse base -----------------------------------------------
+
+LONG = "We study a method for large language models and evaluate it on many benchmarks. " * 3
+
+
+def raw(id_, source, external_id, **payload):
+    return {"id": id_, "source": source, "external_id": external_id,
+            "payload": {"external_id": external_id, "title": f"Paper {external_id}",
+                        "content": LONG, "url": "https://example.org", **payload}}
+
+
+class FakeResult:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeCursor:
+    def __init__(self, db):
+        self.db = db
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def executemany(self, sql, params):
+        self.db.upserts.extend(params)
+
+
+class FakeDb:
+    """Imite les requêtes de processing/clean.py sur des listes en mémoire.
+    `articles` : [(id de l'article, raw_id)] déjà présents dans la table articles."""
+
+    def __init__(self, raws, articles=()):
+        self.raws, self.articles = raws, dict(articles)
+        self.upserts, self.deleted = [], []
+
+    def execute(self, sql, params=None):
+        sql = " ".join(sql.split())
+        by_id = {r["id"]: r for r in self.raws}
+        if sql.startswith("SELECT external_id FROM raw_articles"):
+            rows = [{"external_id": r["external_id"]} for r in self.raws if r["source"] == params[0]]
+        elif "LEFT JOIN articles" in sql:
+            done = set(self.articles.values())
+            rows = [r for r in self.raws if "a.id IS NULL" not in sql or r["id"] not in done]
+            if "r.source = %s" in sql:
+                rows = [r for r in rows if r["source"] == params[-1]]
+        elif sql.startswith("SELECT a.id, a.title"):
+            rows = [{"id": a_id, "title": by_id[raw_id]["payload"]["title"],
+                     "source": by_id[raw_id]["source"], "external_id": by_id[raw_id]["external_id"],
+                     "upvotes": by_id[raw_id]["payload"].get("upvotes")}
+                    for a_id, raw_id in self.articles.items()]
+        elif sql.startswith("DELETE FROM articles"):
+            self.deleted.extend(params[0])
+            rows = []
+        else:
+            raise AssertionError(f"requête inattendue : {sql}")
+        return FakeResult(rows)
+
+    def cursor(self):
+        return FakeCursor(self)
+
+
+def mixed_db():
+    return FakeDb([
+        raw(1, "arxiv", "2611.00001"),                                  # arXiv seul : gardé
+        raw(2, "arxiv", "2611.29897"),                                  # aussi sur HF : écarté
+        raw(3, "huggingface", "2611.29897", upvotes=194),               # gardé
+        raw(4, "huggingface", "2611.00002", upvotes=31),                # sous le seuil
+        raw(5, "huggingface", "2611.00003", upvotes=80, content="court"),  # refus qualité
+    ], articles=[(100, 2)])  # le papier arXiv 2 était publié avant l'arrivée de sa version HF
+
+
+def test_process_selects_and_removes_arxiv_duplicate():
+    db = mixed_db()
+    report = clean.process(db, reprocess_all=True)
+    assert [w["raw_id"] for w in db.upserts] == [1, 3]
+    assert dict(report["rejected"]) == {
+        "Paper 2611.29897": [clean.DUPLICATE_REASON],
+        "Paper 2611.00002": [clean.votes_reason(50)],
+        "Paper 2611.00003": ["contenu trop court (<100 caractères)"],
+    }
+    assert report["removed"] == [("Paper 2611.29897", [clean.DUPLICATE_REASON])]
+    assert db.deleted == [100]
+
+
+def test_hf_run_also_removes_arxiv_duplicates():
+    """Le DAG HF nettoie seulement la source huggingface, mais retire quand même le doublon arXiv."""
+    db = mixed_db()
+    report = clean.process(db, source="huggingface")
+    assert report["examined"] == 3
+    assert [w["raw_id"] for w in db.upserts] == [3]
+    assert db.deleted == [100]
+
+
+def test_dry_run_writes_and_removes_nothing():
+    db = mixed_db()
+    report = clean.process(db, reprocess_all=True, dry_run=True)
+    assert db.upserts == [] and db.deleted == []
+    assert len(report["removed"]) == 1
+
+
+def test_other_sources_keep_their_behaviour():
+    db = FakeDb([raw(1, "arxiv", "2611.00001"), raw(2, "arxiv", "2611.00002", content="court")])
+    report = clean.process(db)
+    expected = clean.clean_article(db.raws[0]["payload"])
+    assert db.upserts == [{"raw_id": 1, **{k: expected[k] for k in clean.ARTICLE_COLUMNS}}]
+    assert report["rejected"] == [("Paper 2611.00002", ["contenu trop court (<100 caractères)"])]
+    assert report["removed"] == [] and db.deleted == []
+
+
+def test_raised_threshold_removes_published_papers(monkeypatch):
+    db = FakeDb([raw(3, "huggingface", "2611.29897", upvotes=194)], articles=[(200, 3)])
+    monkeypatch.setitem(clean.MIN_UPVOTES, "huggingface", 200)
+    report = clean.process(db)
+    assert report["removed"] == [("Paper 2611.29897", [clean.votes_reason(200)])]
+    assert db.deleted == [200]
+
+
+def test_report_helpers():
+    rejected = [("a", [clean.votes_reason(50)]), ("b", [clean.votes_reason(50)]),
+                ("c", [clean.DUPLICATE_REASON])]
+    assert clean.rejection_counts(rejected) == {clean.votes_reason(50): 2, clean.DUPLICATE_REASON: 1}
+    assert clean.notable_rejections(rejected) == [("c", [clean.DUPLICATE_REASON])]
