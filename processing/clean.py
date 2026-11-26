@@ -14,6 +14,7 @@ import argparse
 import html
 import re
 import unicodedata
+from collections import Counter
 
 from processing.themes import assign_theme
 
@@ -130,6 +131,65 @@ def quality_issues(title, content):
     return issues
 
 
+# --- Sélection : seuil de votes et doublons entre sources ------------------------------------
+
+# Votes minimum, par source (les sources absentes n'ont pas de seuil). Pour changer un seuil :
+# le modifier ici puis relancer `python -m processing.clean --all`. Un seuil relevé retire
+# aussi d'articles les papiers passés en dessous ; un seuil baissé les fait entrer.
+MIN_UPVOTES = {"huggingface": 50}
+
+# Un papier présent dans PRIORITY_SOURCE n'est gardé que sous cette version : sa copie venant
+# d'une source de SUPERSEDED_SOURCES (même external_id = même id arXiv) est écartée, et retirée
+# d'articles si elle y était déjà (arXiv arrive toujours avant HF, collecté à J-3). C'est donc
+# la version HF, et son seuil de votes, qui décide.
+PRIORITY_SOURCE = "huggingface"
+SUPERSEDED_SOURCES = {"arxiv"}
+DUPLICATE_REASON = "doublon : version Hugging Face prioritaire"
+
+
+def votes_reason(threshold):
+    return f"moins de {threshold} votes"
+
+
+def selection_issues(source, external_id, upvotes, priority_ids):
+    """Raisons d'écarter un brut d'articles, en plus du contrôle qualité (liste vide = gardé).
+    `priority_ids` : external_id des bruts de PRIORITY_SOURCE."""
+    issues = []
+    if source in MIN_UPVOTES and int(upvotes or 0) < MIN_UPVOTES[source]:
+        issues.append(votes_reason(MIN_UPVOTES[source]))
+    if source in SUPERSEDED_SOURCES and external_id in priority_ids:
+        issues.append(DUPLICATE_REASON)
+    return issues
+
+
+def load_priority_ids(conn):
+    rows = conn.execute("SELECT external_id FROM raw_articles WHERE source = %s",
+                        [PRIORITY_SOURCE]).fetchall()
+    return {r["external_id"] for r in rows}
+
+
+def remove_deselected(conn, priority_ids, dry_run=False):
+    """Retire d'articles les lignes que la sélection écarte désormais (le brut reste en base).
+
+    Deux cas : un papier arXiv déjà dans articles quand sa version HF arrive, et un papier
+    passé sous un seuil de votes relevé. Lancé à chaque nettoyage, quelle que soit la source
+    traitée. Les refus du contrôle qualité ne retirent rien (comportement inchangé).
+    Renvoie [(titre, raisons)] des lignes retirées (à retirer, en dry-run)."""
+    rows = conn.execute(
+        "SELECT a.id, a.title, r.source, r.external_id, r.payload -> 'upvotes' AS upvotes "
+        "FROM articles a JOIN raw_articles r ON r.id = a.raw_id ORDER BY a.id"
+    ).fetchall()
+    ids, removed = [], []
+    for r in rows:
+        issues = selection_issues(r["source"], r["external_id"], r["upvotes"], priority_ids)
+        if issues:
+            ids.append(r["id"])
+            removed.append((r["title"][:70], issues))
+    if ids and not dry_run:
+        conn.execute("DELETE FROM articles WHERE id = ANY(%s)", [ids])
+    return removed
+
+
 def clean_article(payload):
     """Prend le payload brut d'une source (dict) et renvoie les champs de la table articles,
     plus des informations de contrôle (language, links, quality_issues) non stockées pour
@@ -173,13 +233,23 @@ def process(conn, reprocess_all=False, source=None, dry_run=False):
     if source:
         where.append("r.source = %s")
         params.append(source)
-    sql = ("SELECT r.id, r.source, r.payload FROM raw_articles r "
+    # payload sans `raw` (élément brut de l'API HF, ~6 Ko) : inutile ici, et les bruts HF refusés
+    # sont relus à chaque passage (ils n'ont jamais de ligne dans articles)
+    sql = ("SELECT r.id, r.source, r.external_id, r.payload - 'raw' AS payload FROM raw_articles r "
            "LEFT JOIN articles a ON a.raw_id = r.id"
            + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY r.id")
     rows = conn.execute(sql, params).fetchall()
+    priority_ids = load_priority_ids(conn)
 
     to_write, rejected, changed, themes = [], [], 0, {}
     for r in rows:
+        # sélection d'abord : un papier écarté n'a pas besoin d'être nettoyé
+        issues = selection_issues(r["source"], r["external_id"], r["payload"].get("upvotes"),
+                                  priority_ids)
+        if issues:
+            title = " ".join((r["payload"].get("title") or "").split())
+            rejected.append((title[:70] or f"raw_id={r['id']}", issues))
+            continue
         c = clean_article(r["payload"])
         if c["quality_issues"]:
             rejected.append((c["title"][:70] or f"raw_id={r['id']}", c["quality_issues"]))
@@ -194,8 +264,20 @@ def process(conn, reprocess_all=False, source=None, dry_run=False):
     if not dry_run and to_write:
         with conn.cursor() as cur:
             cur.executemany(UPSERT_SQL, to_write)
+    removed = remove_deselected(conn, priority_ids, dry_run)
     return {"examined": len(rows), "written": 0 if dry_run else len(to_write),
-            "changed": changed, "rejected": rejected, "themes": themes}
+            "changed": changed, "rejected": rejected, "themes": themes, "removed": removed}
+
+
+def rejection_counts(rejected):
+    """{raison: nombre de bruts refusés}, du plus fréquent au moins fréquent."""
+    return dict(Counter(issue for _, issues in rejected for issue in issues).most_common())
+
+
+def notable_rejections(rejected):
+    """Les refus autres que « moins de N votes » (ceux-là se comptent en milliers)."""
+    vote_reasons = {votes_reason(n) for n in MIN_UPVOTES.values()}
+    return [(title, issues) for title, issues in rejected if not set(issues) <= vote_reasons]
 
 
 # --- Script ----------------------------------------------------------------------------------
@@ -217,8 +299,16 @@ def main():
     if report["themes"]:
         print("Thèmes : " + ", ".join(f"{t} {n}" for t, n in
                                       sorted(report["themes"].items(), key=lambda kv: -kv[1])))
-    for title, issues in report["rejected"][:10]:
+    if report["rejected"]:
+        print("Refus par raison : " + ", ".join(f"{reason} {n}" for reason, n in
+                                                rejection_counts(report["rejected"]).items()))
+    for title, issues in notable_rejections(report["rejected"])[:10]:
         print(f"  ⚠ {title} -> {', '.join(issues)}")
+    if report["removed"]:
+        verb = "à retirer" if args.dry_run else "retirés"
+        print(f"{len(report['removed'])} {verb} d'articles par la sélection :")
+        for title, issues in report["removed"][:10]:
+            print(f"  ✂ {title} -> {', '.join(issues)}")
     if args.dry_run:
         print("(dry-run : rien n'a été écrit)")
 
