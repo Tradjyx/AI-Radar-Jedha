@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/
 
 from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
                       save_interests)
-from app.data import filter_articles, load_articles, load_stats  # noqa: E402
+from app.data import ApiError, filter_articles, load_articles, load_stats  # noqa: E402
 from processing.themes import OTHER, THEMES  # noqa: E402
 
 st.set_page_config(page_title="AI Radar", page_icon="📡", layout="wide")
@@ -222,6 +222,15 @@ def cached_stats():
     return load_stats()
 
 
+def from_api(load, *args):
+    """Appelle l'API ; si elle ne répond pas, affiche un message propre et arrête la page."""
+    try:
+        return load(*args)
+    except ApiError as err:
+        st.error(f"**Données indisponibles.** {err}")
+        st.stop()
+
+
 def fr_date(value):
     if value is None or str(value) == "NaT":
         return ""
@@ -268,7 +277,7 @@ def ago(ts):
     return f"{hours} h" if hours < 48 else f"{hours // 24} j"
 
 
-stats = cached_stats()
+stats = from_api(cached_stats)
 
 palette = st.query_params.get("ambiance", DEFAULT_PALETTE)
 if palette not in PALETTES:
@@ -410,7 +419,7 @@ with left:
                                 label_visibility="collapsed") or "Pour vous"
     st.markdown('<div class="label">Période</div>', unsafe_allow_html=True)
     period = st.selectbox("Période", list(PERIODS), index=0, label_visibility="collapsed")
-    articles = cached_articles(PERIODS[period])
+    articles = from_api(cached_articles, PERIODS[period])
     if mode == "Pour vous":  # seulement les thèmes choisis par l'utilisateur
         articles = articles[articles["theme"].isin(interests)]
 
