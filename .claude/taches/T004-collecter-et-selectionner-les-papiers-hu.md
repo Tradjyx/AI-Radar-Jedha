@@ -130,5 +130,12 @@ Remplacer un flux arXiv sans filtre (754 papiers en deux collectes) par les papi
 <!-- ═══════════ Rempli par la session d'exécution — ne pas écrire au-dessous à la rédaction ═══════════ -->
 
 ## Reprise
+- **Fait (26/11)** : branche recréée depuis `origin/dev` + cherry-pick Sarah ; code commité (collecteur, `clean.py`, DAG, tests : 19 verts hors ligne) ; dry-runs `--date 2026-11-24` (73 papiers) et `--date 2026-11-21` (0, exit 0) OK.
+- **Découverte** : sans `limit`, l'API ne renvoie que 50 papiers/jour → le collecteur pagine (`limit=100`, `p`).
+- **Prochaine étape exacte — portes Neon, chacune après dry-run montré à Marin** :
+  1. purge des 10 lignes de Sarah : `PYTHONPATH=. .venv/bin/python <scratchpad>/purge_sarah_test.py [--apply]` (SQL : `source='huggingface' AND NOT payload ? 'hf_date'`, articles puis raw_articles) ;
+  2. historique : `python -m ingestion.huggingface --since 2026-06-01 --until 2026-11-23` (insertion jour par jour, reprenable) ;
+  3. **consigne de Marin** : `python -m processing.clean --source huggingface` (pas `--all` : ne pas réécrire les 754 arXiv ; `remove_deselected` retire les doublons arXiv à chaque passage), puis `python -m processing.embed` ; idempotence : `--all --source huggingface` relancé = mêmes comptes, 0 retrait.
+- Ensuite : requêtes de contrôle, `/code-review`, Résultat + texte de PR ; **après la revue, Marin committe lui-même**.
 
 ## Résultat
