@@ -25,13 +25,14 @@ from datetime import UTC, date, datetime, timedelta
 import requests
 
 SOURCE = "huggingface"
-API_URL = "https://huggingface.co/api/daily_papers"
+HF_URL = "https://huggingface.co/api/daily_papers"
 HEADERS = {"User-Agent": "ai-radar-student-project"}
 LAG_DAYS = 3        # jour collecté par défaut : J-3 (votes mûrs, voir plus haut)
-# Sans `limit`, l'API ne renvoie que 50 papiers (73 le 24/11) ; 100 est son maximum, au-delà
-# on passe à la page suivante (`p`).
-PAGE_SIZE = 100
-MAX_PAGES = 10      # garde-fou si l'API ignorait `p` et renvoyait toujours la même page
+# Sans `limit`, l'API s'arrête à 50 papiers (73 le 24/11) ; au-delà de 100, elle répond 400.
+# On demande donc des pages de 100 (paramètre `p` = numéro de page, à partir de 0).
+# Mêmes constantes que ingestion/fulltext.py (chantier data lake).
+HF_PAGE_SIZE = 100
+MAX_HF_PAGES = 20   # 2 000 papiers par jour : au-delà, la pagination est suspecte
 PAUSE = 1.0         # secondes entre deux appels, par politesse envers l'API
 RETRIES = 2         # nouvelles tentatives si l'API répond 429 ou 5xx
 RETRY_WAIT = 10     # secondes d'attente, multipliées par le numéro de la tentative
@@ -81,14 +82,17 @@ def to_article(item, hf_date):
 
 
 def fetch_page(day, page, get=None, sleep=time.sleep):
-    """Une page de l'API pour un jour. Réessaie sur 429 / 5xx."""
+    """Une page de l'API pour un jour. Réessaie sur 429 / 5xx.
+    Renvoie None pour une erreur 4xx (hors 429) après la 1re page : c'est la fin de la liste."""
     get = get or requests.get
-    params = {"date": day.isoformat(), "limit": PAGE_SIZE, "p": page}
+    params = {"date": day.isoformat(), "limit": HF_PAGE_SIZE, "p": page}
     for attempt in range(RETRIES + 1):
-        response = get(API_URL, params=params, headers=HEADERS, timeout=30)
+        response = get(HF_URL, params=params, headers=HEADERS, timeout=30)
         if response.status_code in RETRY_STATUS and attempt < RETRIES:
             sleep(RETRY_WAIT * (attempt + 1))
             continue
+        if page and 400 <= response.status_code < 500 and response.status_code != 429:
+            return None
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, list):
@@ -98,18 +102,29 @@ def fetch_page(day, page, get=None, sleep=time.sleep):
 
 
 def fetch_day(day, get=None, sleep=time.sleep):
-    """Tous les papiers d'un jour (liste brute de l'API, triée par votes ; vide le week-end)."""
+    """Tous les papiers d'un jour (liste brute de l'API, triée par votes ; vide le week-end).
+
+    Pour qu'une pagination défaillante ne boucle pas, une page sans id nouveau (`p` ignoré)
+    ou une erreur 4xx après la 1re page marquent la fin de la liste ; au-delà de
+    MAX_HF_PAGES, c'est une erreur."""
     items = {}
-    for page in range(MAX_PAGES):
+    for page in range(MAX_HF_PAGES):
         if page:
             sleep(PAUSE)
         batch = fetch_page(day, page, get, sleep)
+        if batch is None:
+            break
+        ids = {(item.get("paper") or {}).get("id") for item in batch}
+        if page and ids <= items.keys():
+            break  # page déjà reçue : l'API ignore `p`
         for item in batch:
             # un papier qui change de page entre deux appels ne doit pas compter deux fois
             items.setdefault((item.get("paper") or {}).get("id"), item)
-        if len(batch) < PAGE_SIZE:
-            return list(items.values())
-    raise RuntimeError(f"Plus de {MAX_PAGES} pages de papiers le {day} : pagination à vérifier")
+        if len(batch) < HF_PAGE_SIZE:
+            break
+    else:
+        raise RuntimeError(f"Hugging Face {day} : plus de {MAX_HF_PAGES} pages, pagination suspecte")
+    return list(items.values())
 
 
 def iter_days(days, get=None, sleep=time.sleep):

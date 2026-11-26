@@ -44,17 +44,21 @@ class FakeResponse:
 
 class FakeApi:
     """Remplace requests.get : la fixture pour le 24/11 (paginée), une liste vide les autres jours.
-    `statuses` : codes d'erreur à renvoyer d'abord (ex. [429])."""
+    `statuses` : codes d'erreur à renvoyer d'abord (ex. [429]) ; `ignore_p` : toujours la 1re
+    page ; `later_status` : code renvoyé pour toute page après la 1re."""
 
-    def __init__(self, items, statuses=()):
+    def __init__(self, items, statuses=(), ignore_p=False, later_status=None):
         self.items, self.statuses, self.calls = items, list(statuses), []
+        self.ignore_p, self.later_status = ignore_p, later_status
 
     def __call__(self, url, params, headers, timeout):
         self.calls.append({"url": url, "params": dict(params), "headers": headers})
         if self.statuses:
             return FakeResponse(None, self.statuses.pop(0))
+        if params["p"] and self.later_status:
+            return FakeResponse(None, self.later_status)
         data = self.items if params["date"] == DAY.isoformat() else []
-        start = params["p"] * params["limit"]
+        start = 0 if self.ignore_p else params["p"] * params["limit"]
         return FakeResponse(data[start:start + params["limit"]])
 
 
@@ -114,11 +118,27 @@ def test_one_call_per_day_with_pause_and_user_agent(items):
 
 
 def test_day_is_paginated(items, monkeypatch):
-    monkeypatch.setattr(hf, "PAGE_SIZE", 3)  # 4 papiers -> pages de 3 et 1
+    monkeypatch.setattr(hf, "HF_PAGE_SIZE", 3)  # 4 papiers -> pages de 3 et 1
     api, sleeps = FakeApi(items), []
     assert len(hf.fetch_day(DAY, get=api, sleep=sleeps.append)) == 4
     assert [c["params"]["p"] for c in api.calls] == [0, 1]
+    assert [c["params"]["limit"] for c in api.calls] == [3, 3]
     assert sleeps == [hf.PAUSE]
+
+
+def test_pagination_stops_when_api_ignores_p(items, monkeypatch):
+    monkeypatch.setattr(hf, "HF_PAGE_SIZE", 2)
+    api = FakeApi(items, ignore_p=True)  # renvoie toujours les 2 premiers papiers
+    assert len(hf.fetch_day(DAY, get=api, sleep=lambda s: None)) == 2
+    assert len(api.calls) == 2
+
+
+def test_pagination_stops_on_4xx_after_first_page(items, monkeypatch):
+    monkeypatch.setattr(hf, "HF_PAGE_SIZE", 2)
+    api = FakeApi(items, later_status=400)
+    assert len(hf.fetch_day(DAY, get=api, sleep=lambda s: None)) == 2
+    with pytest.raises(RuntimeError):  # sur la 1re page, une 4xx reste une erreur
+        hf.fetch_day(DAY, get=FakeApi(items, statuses=[404]), sleep=lambda s: None)
 
 
 def test_retries_on_rate_limit(items):
