@@ -36,6 +36,20 @@ def call_api(path, **params):
     return response.json()
 
 
+def ask_radar(question):
+    """POST /chat : réponse du radar à une question, avec ses sources. Le délai est plus long que
+    pour les GET : le premier appel charge le modèle d'embeddings (~15 s). En cas d'échec,
+    ApiError porte le message de l'API (ex. clé OpenRouter absente)."""
+    try:
+        response = requests.post(f"{API_URL}/chat", json={"question": question}, timeout=60)
+    except requests.RequestException as err:
+        raise ApiError(f"L'API ne répond pas ({API_URL}). Réessayez dans un instant.") from err
+    if not response.ok:
+        detail = response.json().get("detail") if "json" in response.headers.get("content-type", "") else None
+        raise ApiError(detail if isinstance(detail, str) else f"L'API a renvoyé une erreur {response.status_code}.")
+    return response.json()
+
+
 def load_articles(days=None):
     """Articles nettoyés, du plus récent au plus ancien. days=None : tout."""
     params = {"days": days} if days else {}
