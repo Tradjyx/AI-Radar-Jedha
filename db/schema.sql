@@ -42,3 +42,15 @@ CREATE TABLE IF NOT EXISTS users (
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_login_at     TIMESTAMPTZ
 );
+
+-- Journal des collectes : une ligne par appel à insert_raw_articles (voir log_run dans core/db.py).
+-- Dit quand et quoi (source, reçus, nouveaux, doublons, rejetés), pas qui ni comment.
+CREATE TABLE IF NOT EXISTS ingestion_runs (
+  id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  source      TEXT NOT NULL,
+  fetched     INTEGER NOT NULL,
+  inserted    INTEGER NOT NULL,
+  duplicates  INTEGER NOT NULL,
+  rejected    INTEGER NOT NULL,
+  run_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
