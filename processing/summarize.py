@@ -284,7 +284,7 @@ def pick_sample(rows, n, seed=SAMPLE_SEED):
 
     def take(candidates, k):
         candidates = [r for r in candidates if r["id"] not in chosen]
-        for r in rng.sample(candidates, min(k, len(candidates))):
+        for r in rng.sample(candidates, min(k, n - len(chosen), len(candidates))):
             chosen[r["id"]] = r
 
     take([r for r in pool if r["has_latex"]], 1)
