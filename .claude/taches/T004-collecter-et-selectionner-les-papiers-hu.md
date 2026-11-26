@@ -7,7 +7,7 @@ titre: Collecter et sélectionner les papiers Hugging Face dans Neon
 depend_de:
 # Rempli par /brief à l'enregistrement — ne pas remplir à la main :
 id: T004
-statut: en-cours
+statut: faite
 branche: feat/T004-collecter-et-selectionner-les-papiers-hu
 empreinte: e7e71df620ec
 cree_le: 2026-11-26
@@ -98,20 +98,20 @@ Remplacer un flux arXiv sans filtre (754 papiers en deux collectes) par les papi
 - Ne pas relancer le conteneur, ni déclencher ou tester un DAG, sans l'accord de Marin.
 
 ## Critères de réussite (vérifiables)
-- [ ] `git merge-base HEAD origin/dev` est égal à `git rev-parse origin/dev`, et `git log --format='%an %s' origin/dev..HEAD` montre les deux commits de Sarah à son nom, puis ceux de la tâche.
-- [ ] `python -m ingestion.huggingface --dry-run --date 2026-11-24` affiche environ 73 papiers triés par votes décroissants, sans rien écrire.
-- [ ] `python -m ingestion.huggingface --dry-run --date 2026-11-21` (un samedi) affiche 0 papier et se termine normalement (code de sortie 0).
-- [ ] `python -m pytest tests/test_huggingface.py` est vert, sans réseau ni Neon.
-- [ ] `python -m py_compile dags/huggingface/ai_radar_huggingface.py` réussit.
-- [ ] Après l'historique, le nettoyage et les embeddings, dans Neon :
+- [x] `git merge-base HEAD origin/dev` est égal à `git rev-parse origin/dev`, et `git log --format='%an %s' origin/dev..HEAD` montre les deux commits de Sarah à son nom, puis ceux de la tâche.
+- [x] `python -m ingestion.huggingface --dry-run --date 2026-11-24` affiche environ 73 papiers triés par votes décroissants, sans rien écrire.
+- [x] `python -m ingestion.huggingface --dry-run --date 2026-11-21` (un samedi) affiche 0 papier et se termine normalement (code de sortie 0).
+- [x] `python -m pytest tests/test_huggingface.py` est vert, sans réseau ni Neon.
+- [x] `python -m py_compile dags/huggingface/ai_radar_huggingface.py` réussit.
+- [x] Après l'historique, le nettoyage et les embeddings, dans Neon :
   - `raw_articles` contient les papiers HF du 1er juin à J-3 (nombre noté dans Résultat) ;
   - le nombre de papiers HF dans `articles` est égal au nombre de lignes HF brutes à 50 votes ou plus, à quelques refus de qualité près, listés ;
   - aucun `external_id` n'apparaît deux fois dans `articles` (requête de contrôle donnée dans Résultat) ;
   - aucun papier arXiv d'`articles` n'a son id dans les lignes `huggingface` de `raw_articles` ;
   - tous les papiers HF d'`articles` ont un embedding.
-- [ ] Relancer la collecte d'un même jour affiche « 0 nouveaux », et relancer `python -m processing.clean --all` redonne les mêmes comptes.
+- [x] Relancer la collecte d'un même jour affiche « 0 nouveaux », et relancer `python -m processing.clean --all` redonne les mêmes comptes.
 - [ ] Sur accord de Marin : `docker compose exec airflow airflow dags list-import-errors` ne signale rien pour `ai_radar_huggingface`.
-- [ ] Le titre et la description de la PR vers `dev` sont prêts dans la section Résultat.
+- [x] Le titre et la description de la PR vers `dev` sont prêts dans la section Résultat.
 
 ## Portes de validation
 - Chaque écriture dans Neon, après un `--dry-run` montré à Marin :
@@ -130,12 +130,145 @@ Remplacer un flux arXiv sans filtre (754 papiers en deux collectes) par les papi
 <!-- ═══════════ Rempli par la session d'exécution — ne pas écrire au-dessous à la rédaction ═══════════ -->
 
 ## Reprise
-- **Fait (26/11)** : branche recréée depuis `origin/dev` + cherry-pick Sarah ; code commité (collecteur, `clean.py`, DAG, tests : 19 verts hors ligne) ; dry-runs `--date 2026-11-24` (73 papiers) et `--date 2026-11-21` (0, exit 0) OK.
-- **Découverte** : sans `limit`, l'API ne renvoie que 50 papiers/jour → le collecteur pagine (`limit=100`, `p`).
-- **Prochaine étape exacte — portes Neon, chacune après dry-run montré à Marin** :
-  1. purge des 10 lignes de Sarah : `PYTHONPATH=. .venv/bin/python <scratchpad>/purge_sarah_test.py [--apply]` (SQL : `source='huggingface' AND NOT payload ? 'hf_date'`, articles puis raw_articles) ;
-  2. historique : `python -m ingestion.huggingface --since 2026-06-01 --until 2026-11-23` (insertion jour par jour, reprenable) ;
-  3. **consigne de Marin** : `python -m processing.clean --source huggingface` (pas `--all` : ne pas réécrire les 754 arXiv ; `remove_deselected` retire les doublons arXiv à chaque passage), puis `python -m processing.embed` ; idempotence : `--all --source huggingface` relancé = mêmes comptes, 0 retrait.
-- Ensuite : requêtes de contrôle, `/code-review`, Résultat + texte de PR ; **après la revue, Marin committe lui-même**.
+—
 
 ## Résultat
+**Terminé le 26/11/2026.** Branche `feat/T004-collecter-et-selectionner-les-papiers-hu`, créée depuis `origin/dev` (b6e9cc5), non poussée.
+
+Commits (`git log --oneline origin/dev..HEAD`) :
+```
+4411c2d refactor(ingestion): align HF pagination with ingestion/fulltext.py [T004]
+e03e053 docs(taches): checkpoint [T004]
+ba3dbfe test(huggingface): offline tests for the collector and the selection rules [T004]
+6233223 feat(dags): add daily ai_radar_huggingface DAG (collect J-3, store, clean, embed) [T004]
+a459ea8 feat(clean): per-source vote threshold and Hugging Face priority over arXiv [T004]
+a605884 feat(ingestion): collect Hugging Face daily papers by day, J-3 by default [T004]
+5f6a847 docs(taches): register T004 … [T004]
+2888712 Adapt Hugging Face ingestion to shared data schema        (Sarah, cherry-pick de 6267d9f)
+8fa48f6 Add Hugging Face API ingestion                           (Sarah, cherry-pick de 12a1d4f)
+```
+Les correctifs de la revue et la clôture de la tâche sont committés par Marin, après la revue.
+
+**Fichiers clés**
+- `ingestion/huggingface.py` : collecte HF par jour, paginée, avec rattrapage.
+- `processing/clean.py` : seuil de votes et priorité HF (ajouts seulement).
+- `dags/huggingface/ai_radar_huggingface.py` : DAG quotidien, qui rattrape les jours manqués.
+- `tests/test_huggingface.py` et `tests/fixtures/hf-daily-papers-2026-11-24.json` : 28 tests hors ligne, sur 4 papiers réels.
+- `requirements-dev.txt` : pytest. Ses deux premières lignes sont identiques à celles de `marin`.
+
+**État de Neon (26/11)**
+- 10 lignes de test de Sarah supprimées (`articles` puis `raw_articles`), avec ce SQL :
+  ```sql
+  DELETE FROM articles WHERE raw_id IN (SELECT id FROM raw_articles WHERE source = 'huggingface' AND NOT (payload ? 'hf_date'));
+  DELETE FROM raw_articles WHERE source = 'huggingface' AND NOT (payload ? 'hf_date');
+  ```
+- `raw_articles` contient **5 011 papiers HF** pour 176 jours, du 01/06 au 23/11 (J-3). Aucun jour de semaine n'est vide, aucun week-end n'a de papiers, et le 29/09 a demandé deux pages (109 papiers).
+- `articles` contient **465 papiers HF**, ce qui correspond exactement aux 465 bruts à 50 votes ou plus : aucun refus de qualité. Tous ont un embedding (calculés en local en 53 s).
+- Les 754 papiers arXiv n'ont pas été touchés : dernier `processed_at` le 25/11, embeddings intacts. La base passe à 34 Mo, dont 19 Mo pour `raw_articles`.
+- Requêtes de contrôle (toutes à 0 ou vides le 26/11) :
+  ```sql
+  -- external_id en double dans articles
+  SELECT r.external_id, count(*) FROM articles a JOIN raw_articles r ON r.id = a.raw_id GROUP BY 1 HAVING count(*) > 1;
+  -- papiers arXiv d'articles dont l'id est aussi en HF
+  SELECT count(*) FROM articles a JOIN raw_articles r ON r.id = a.raw_id
+  WHERE r.source = 'arxiv' AND EXISTS (SELECT 1 FROM raw_articles h WHERE h.source = 'huggingface' AND h.external_id = r.external_id);
+  -- papiers HF sans embedding
+  SELECT count(*) FROM articles a JOIN raw_articles r ON r.id = a.raw_id WHERE r.source = 'huggingface' AND a.embedding IS NULL;
+  ```
+- Idempotence vérifiée :
+  - recollecter le 20/11 affiche « 0 nouveaux » ;
+  - deux passages de `clean --all --source huggingface` de suite donnent les mêmes comptes (5 011 examinés, 465 écrits, 4 546 refusés, 0 retrait) ;
+  - `embed --dry-run` compte ensuite 0 article à encoder.
+
+**Écarts par rapport au brief, et pourquoi**
+- **Pagination.** Sans `limit`, l'API ne renvoie que 50 papiers (73 le 24/11), et elle refuse une limite au-delà de 100. Le collecteur demande donc `limit=100` et pagine avec `p`, avec les mêmes constantes et garde-fous que `ingestion/fulltext.py` sur `marin`. L'implémentation de référence de `test-veille-ia` ne lisait que les 50 premiers papiers. Comme ils sont triés par votes, sa sélection n'en est pas affectée.
+- **Nettoyage limité à `--source huggingface` (consigne de Marin).** Le chargement et la vérification d'idempotence ont utilisé `--source huggingface` et `--all --source huggingface`, et non `--all`, pour ne pas réécrire les 754 lignes arXiv de l'équipe (thème recalculé, `processed_at`). `remove_deselected` retire les doublons arXiv à chaque passage, quelle que soit la source.
+- **Noms de clés du payload.** La clé `github_repo` est en snake_case comme les autres, au lieu de `githubRepo`. La clé `keywords` de Sarah devient `ai_keywords`. Le `--limit` de Sarah est retiré : il ne servait qu'au test sans date.
+- **Pas de CLAUDE.md ni de « Carte du code ».** La branche part vers le `dev` de l'équipe, qui n'en a pas.
+- **Le retrait des doublons arXiv n'a encore rien retiré pour de vrai.** Aucun id n'est commun aux deux sources aujourd'hui : les papiers arXiv en base datent du 21 au 24/11, et les papiers HF chargés s'arrêtent au 23/11. Les premiers doublons arriveront avec la collecte HF du 24/11 (environ 16 d'après le brief). La règle est couverte par les tests hors ligne.
+- **Rattrapage automatique dans le DAG** (suite à la revue). Le brief demandait de collecter J-3 seul. `collect` reprend désormais au lendemain du dernier `hf_date` en base, jusqu'à J-3 : en temps normal, cela revient à J-3 seul. Ainsi :
+  - un passage manqué (Airflow éteint) est rattrapé au suivant, sur 14 jours au plus (`MAX_CATCHUP_DAYS`) ;
+  - un jour vide est relu tant qu'aucun jour plus récent n'est en base.
+
+**Revue de code (`/code-review`, 13 remarques)**
+- **Corrigées :**
+  - jour manqué jamais rattrapé (voir le rattrapage ci-dessus) ;
+  - pagination tronquée sans prévenir : la page qui répète les précédentes et la 4xx après une page pleine restent alignées sur `fulltext.py`, mais affichent maintenant un avertissement (une page vide après une page pleine reste une fin normale, sans alerte) ;
+  - papiers sans id ignorés ;
+  - nouvelle tentative sur les erreurs réseau ;
+  - `days=[]` ne retombe plus sur J-3 ;
+  - message `--since` après J-3 plus clair ;
+  - commentaire sur `fulltext.py`, absent de `dev`, reformulé ;
+  - docstring de `process()` : elle retire aussi des lignes ;
+  - la fausse base des tests applique maintenant les écritures, et un second passage est testé.
+- **Non corrigées :**
+  - *Lever une erreur sur un jour de semaine vide* : le brief dit qu'un jour vide n'est pas une erreur, et le rattrapage relit ce jour.
+  - *Réexamen quotidien des bruts refusés* : voir les points ouverts.
+  - *Course possible entre les nettoyages arXiv et HF lancés en même temps* : un doublon peut survivre jusqu'au nettoyage suivant, qui le retire.
+  - *Papier HF refusé par le contrôle qualité mais à 50 votes ou plus* : sa copie arXiv est quand même retirée, puisque la règle « HF prioritaire » du brief s'applique. Cela ne concerne aucun des 465 papiers aujourd'hui.
+  - *Le DAG arXiv (interdit de modification) n'affiche pas `report["removed"]`* : à proposer à Valentin.
+
+**Comment vérifier**
+- `.venv/bin/python -m pytest tests/test_huggingface.py`
+- `.venv/bin/python -m ingestion.huggingface --dry-run --date 2026-11-24`
+- `.venv/bin/python -m processing.clean --source huggingface --dry-run`
+- Les requêtes de contrôle ci-dessus.
+
+**Points ouverts (idées de tâches)**
+- **Airflow (porte de Marin).** Le critère `docker compose exec airflow airflow dags list-import-errors` n'est pas vérifié, car le conteneur monte le dossier principal, qui est sur `marin`. Il faut aussi `docker compose build` pour que la tâche `embed` trouve `sentence-transformers`.
+- **Jours à rattraper.** Tant que le DAG ne tourne pas, les jours à partir du 24/11 manquent. S'il démarre avant le 07/12, il les rattrape seul (14 jours au plus). Sinon, à la main, de `--since` jusqu'à J-3 :
+  `python -m ingestion.huggingface --since 2026-11-24`, puis `python -m processing.clean --source huggingface` et `python -m processing.embed`. Au premier passage, vérifier la ligne « retirés d'articles » (les doublons arXiv, environ 16 pour le 24/11).
+- **Coût du nettoyage quotidien.** Il réexamine tous les bruts HF refusés (4 546 aujourd'hui, environ 60 de plus par jour), parce qu'un refusé n'a jamais de ligne dans `articles`. Cela prend environ 6 s aujourd'hui. Si ça devient lent, il faudra un marqueur « déjà examiné », ce qui demande un changement de schéma, donc une décision d'équipe.
+- **Votes à J-3 contre votes de l'historique.** Les 465 papiers de l'historique ont des votes lus mûrs, sans doute plus que ceux lus à J-3. Après une semaine de DAG, comparer le nombre de papiers par semaine (environ 18 attendus). Si les votes à J-3 restent nettement plus bas, envisager J-4.
+- **Champs stockés mais pas encore exploités.** `ai_summary` (HF) est stocké dans le payload, et `articles.summary` reste vide. On pourrait l'afficher en attendant les résumés par LLM.
+- **Rapprochement avec le chantier data lake (`marin`).** Il faudra recoller cette branche avec `marin`, qui porte le chantier data lake et a des constantes HF identiques dans `fulltext.py`.
+
+**PR vers `dev`** (à pousser et ouvrir par Marin, après avoir prévenu Sarah et Elise)
+
+Titre : `[T004] Source Hugging Face : collecte J-3, sélection ≥ 50 votes, DAG quotidien`
+
+Description :
+````markdown
+## Ce qui change pour l'équipe
+
+### Nouvelle source : Hugging Face Daily Papers
+- `ingestion/huggingface.py` reprend le collecteur de Sarah (ses deux commits sont conservés à son nom) et le complète.
+- Collecte jour par jour. Par défaut, c'est **J-3** : un papier n'est lu qu'une fois et ses votes restent ceux de la première lecture ; à J-3, ils ont mûri.
+- Pagination : sans `limit`, l'API s'arrête à 50 papiers par jour.
+- Le payload garde `upvotes`, `ai_summary`, `ai_keywords`, `github_repo`, `hf_date` et l'élément brut (`raw`).
+- Historique chargé dans Neon : 5 011 papiers HF du 01/06 au 23/11.
+
+### Sélection : au moins 50 votes
+- `processing/clean.py` : `MIN_UPVOTES = {"huggingface": 50}`. Un papier sous le seuil reste dans `raw_articles` uniquement.
+- Résultat : 465 papiers HF dans `articles`, soit environ 18 par semaine.
+- Pour changer le seuil : modifier `MIN_UPVOTES`, puis lancer `python -m processing.clean --source huggingface`.
+  - Un seuil relevé retire aussi d'`articles` les papiers passés en dessous.
+  - Un seuil baissé les fait entrer.
+- Le bilan du nettoyage regroupe maintenant les refus par raison.
+
+### Dédoublonnage : la version HF est prioritaire
+- Un papier arXiv dont l'id existe aussi en source `huggingface` n'entre pas dans `articles`.
+- S'il y était déjà, il en est **retiré** à chaque nettoyage, quelle que soit la source traitée : HF étant lu à J-3, arXiv arrive toujours avant.
+- **Conséquence :** un papier arXiv que HF a mis en avant avec moins de 50 votes disparaît aussi du fil. Sur le 24/11, cela concernait 15 des 16 papiers communs aux deux sources.
+- Les autres règles de `clean.py` (contrôle qualité, nettoyage) ne changent pas.
+
+### Nouveau DAG `ai_radar_huggingface`
+- Quotidien : `collect` (J-3) → `store` → `clean(source="huggingface")` → `embed`.
+- `collect` reprend au lendemain du dernier jour HF en base : un passage manqué (Airflow éteint) est rattrapé au suivant, sur 14 jours au plus.
+- Contrairement au DAG arXiv, **un jour vide n'est pas une erreur** : HF ne publie rien le week-end. Un jour de semaine vide est signalé dans le journal.
+- Le `clean` du DAG arXiv retire lui aussi les doublons de `articles`, car la règle s'applique à chaque nettoyage. Il ne les affiche pas (Valentin, à ajouter si tu veux : `report["removed"]`).
+- ⚠️ **Reconstruire l'image** (`docker compose build`) si elle date d'avant l'ajout de `sentence-transformers`, sinon la tâche `embed` échoue.
+
+### Rattraper à la main (au-delà de 14 jours de coupure)
+```bash
+python -m ingestion.huggingface --date AAAA-MM-JJ        # ou --since AAAA-MM-JJ (jusqu'à J-3)
+python -m processing.clean --source huggingface
+python -m processing.embed
+```
+
+### Tests
+- `pip install -r requirements-dev.txt`, puis `python -m pytest tests/test_huggingface.py`.
+- 28 tests, sans réseau ni base.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+````
