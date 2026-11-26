@@ -4,5 +4,3 @@ __pycache__/
 .venv/
 node_modules/
 .DS_Store
-# Fichiers de travail locaux de Claude Code (fiches de tâches, worktrees) : jamais versionnés
-.claude/
