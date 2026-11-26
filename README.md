@@ -1,10 +1,34 @@
 # AI-Radar-Jedha
 
-An intelligent monitoring app for AI news.
+An intelligent monitoring app for AI news (Jedha Full Stack final project).
 
-Automatic collection of AI-related articles
-Topic classification and summaries with links to the original sources
-Chat to ask questions across the whole article corpus
-Personalized news feed based on the user's interests
+- Automatic daily collection of AI papers (arXiv, Hugging Face)
+- Topic classification with links to the original sources
+- Personalized news feed based on the user's interests
+- Chat to ask questions across the whole article corpus (RAG)
 
-Full Stack final project, Jedha. Stack, setup instructions and screenshots to be added as the project progresses.
+## Tech stack
+
+- **Python**: collection, cleaning, embeddings (`sentence-transformers`)
+- **PostgreSQL** on Neon + **pgvector**: articles and vectors
+- **Airflow** + **Docker**: daily pipeline
+- **FastAPI**: API
+- **Streamlit**: front
+
+## Project structure
+
+```
+api/          FastAPI (/health, /feed)
+app/          Streamlit front and user accounts
+core/         Database connection
+dags/         Airflow DAGs (one per source)
+db/           Database schema
+ingestion/    Collectors (arXiv, Hugging Face)
+processing/   Cleaning, topics, embeddings
+rag/          Search and context for the chat
+tests/        Tests (pytest)
+```
+
+## Quick start
+
+A rédiger
