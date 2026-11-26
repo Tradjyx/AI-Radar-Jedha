@@ -8,4 +8,7 @@ Les blocs à faire apparaître, de gauche à droite :
   7.Front : Streamlit
   8.Transverse : Docker, MLflow ou un jeu d'évaluation, et le déploiement
 
-https://excalidraw.framalab.org/#room=ce49acc10baeb8af5a09,PG3iQGb4LKsFwwM823HNpQ
+Excalidraw :
+  https://excalidraw.framalab.org/#room=ce49acc10baeb8af5a09,PG3iQGb4LKsFwwM823HNpQ
+Obtenir le MdP des DAG Airflow:
+  docker compose exec airflow cat /opt/airflow/standalone_admin_password.txt
