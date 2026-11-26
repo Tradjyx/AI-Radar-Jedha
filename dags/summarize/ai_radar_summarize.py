@@ -1,19 +1,17 @@
 """DAG de fiches en français : après chaque nettoyage Hugging Face, résume les nouveaux articles.
 
-    summarize : processing.summarize.process     titre + abstract -> articles.summary (LLM via OpenRouter)
+    summarize : processing.summarize.summarize     titre + abstract -> articles.summary (LLM via OpenRouter)
 
 Déclenchement : pas d'horaire. Le DAG part quand la tâche `clean` du DAG ai_radar_huggingface
 réussit, car elle déclare en sortie le Dataset ARTICLES (même URI des deux côtés). Il ne résume
-que SOURCES : les papiers arXiv attendent une décision d'équipe.
+que les papiers Hugging Face : arXiv attend une décision d'équipe.
 
-Un article en échec (fiche hors gabarit deux fois, erreur passagère) ne fait pas échouer le run :
-il est compté dans le journal, garde un summary vide (le front affiche l'abstract) et sera retenté
-au passage suivant. Le run échoue seulement si aucun article n'a abouti (clé absente ou refusée,
-crédit épuisé, service en panne) ; Airflow le relance alors deux fois.
+Une fiche hors format deux fois ne fait pas échouer le run : l'article garde l'abstract dans le
+fil et sera retenté au passage suivant. Une erreur d'OpenRouter (clé refusée, service en panne)
+fait échouer la tâche, qu'Airflow relance deux fois ; les fiches étant écrites une à une, une
+relance reprend là où on s'était arrêté.
 
-À la main, depuis la racine du projet :
-    python -m processing.summarize --dry-run     # combien d'articles à résumer, sans appel
-    python -m processing.summarize               # les résumer
+À la main, depuis la racine du projet : python -m processing.summarize
 
 Prérequis côté Airflow : ceux du DAG arXiv (projet monté, requirements.txt, DATABASE_URL), plus
 OPENROUTER_API_KEY dans le .env (SUMMARY_MODEL pour changer de modèle).
@@ -36,7 +34,7 @@ if PROJECT_ROOT not in sys.path:
 
 # Mis à jour par la tâche clean de dags/huggingface/ai_radar_huggingface.py (même URI là-bas)
 ARTICLES = Dataset("neon://articles")
-SOURCES = ["huggingface"]
+SOURCE = "huggingface"
 
 
 @dag(
@@ -54,22 +52,17 @@ def ai_radar_summarize():
 
     @task
     def summarize():
-        """Écrit les fiches manquantes des sources de SOURCES et affiche le bilan (coût compris)."""
+        """Écrit les fiches manquantes des papiers HF et affiche le bilan (coût compris)."""
         from core.db import get_connection
-        from processing.summarize import process, report_lines
+        from processing.summarize import summarize as write_fiches
 
-        totals = {"selected": 0, "attempted": 0, "ok": 0, "written": 0, "failures": 0, "cost": 0.0}
         with get_connection() as conn:
-            for source in SOURCES:
-                report = process(conn, source=source)
-                for line in report_lines(report):
-                    print(f"[{source}] {line}")
-                for key in totals:
-                    totals[key] += len(report[key]) if key == "failures" else report[key]
-        if totals["attempted"] and not totals["ok"]:
-            raise RuntimeError("Aucune fiche n'a abouti : vérifier OPENROUTER_API_KEY, SUMMARY_MODEL "
-                               "ou l'état d'OpenRouter")
-        return totals
+            report = write_fiches(conn, source=SOURCE)
+        print(f"{report['articles']} articles, {report['written']} fiches écrites, "
+              f"{len(report['rejected'])} hors format, coût {report['cost']:.4f} $")
+        for title in report["rejected"]:
+            print("  ✗", title[:80])
+        return report
 
     summarize()
 
