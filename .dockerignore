@@ -1,0 +1,7 @@
+.env
+.git
+.venv
+**/__pycache__
+
+# Le **/__pycache__ est utile : contrairement au .gitignore,
+# un nom seul ne vise ici que la racine, pas les sous-dossiers comme core/__pycache__.
