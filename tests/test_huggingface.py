@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+import requests
 
 from core.db import REQUIRED_FIELDS
 from ingestion import huggingface as hf
@@ -47,12 +48,14 @@ class FakeApi:
     `statuses` : codes d'erreur à renvoyer d'abord (ex. [429]) ; `ignore_p` : toujours la 1re
     page ; `later_status` : code renvoyé pour toute page après la 1re."""
 
-    def __init__(self, items, statuses=(), ignore_p=False, later_status=None):
+    def __init__(self, items, statuses=(), ignore_p=False, later_status=None, errors=()):
         self.items, self.statuses, self.calls = items, list(statuses), []
-        self.ignore_p, self.later_status = ignore_p, later_status
+        self.ignore_p, self.later_status, self.errors = ignore_p, later_status, list(errors)
 
     def __call__(self, url, params, headers, timeout):
         self.calls.append({"url": url, "params": dict(params), "headers": headers})
+        if self.errors:
+            raise self.errors.pop(0)
         if self.statuses:
             return FakeResponse(None, self.statuses.pop(0))
         if params["p"] and self.later_status:
@@ -126,19 +129,79 @@ def test_day_is_paginated(items, monkeypatch):
     assert sleeps == [hf.PAUSE]
 
 
-def test_pagination_stops_when_api_ignores_p(items, monkeypatch):
+def test_pagination_stops_when_api_ignores_p(items, monkeypatch, capsys):
     monkeypatch.setattr(hf, "HF_PAGE_SIZE", 2)
     api = FakeApi(items, ignore_p=True)  # renvoie toujours les 2 premiers papiers
     assert len(hf.fetch_day(DAY, get=api, sleep=lambda s: None)) == 2
     assert len(api.calls) == 2
+    assert "peut-être incomplète" in capsys.readouterr().err
 
 
-def test_pagination_stops_on_4xx_after_first_page(items, monkeypatch):
+def test_pagination_stops_on_4xx_after_first_page(items, monkeypatch, capsys):
     monkeypatch.setattr(hf, "HF_PAGE_SIZE", 2)
     api = FakeApi(items, later_status=400)
     assert len(hf.fetch_day(DAY, get=api, sleep=lambda s: None)) == 2
+    assert "peut-être incomplète" in capsys.readouterr().err
     with pytest.raises(RuntimeError):  # sur la 1re page, une 4xx reste une erreur
         hf.fetch_day(DAY, get=FakeApi(items, statuses=[404]), sleep=lambda s: None)
+
+
+def test_empty_page_after_full_page_is_a_normal_end(items, monkeypatch, capsys):
+    monkeypatch.setattr(hf, "HF_PAGE_SIZE", 4)  # exactement 4 papiers : la page 1 est vide
+    api = FakeApi(items)
+    assert len(hf.fetch_day(DAY, get=api, sleep=lambda s: None)) == 4
+    assert len(api.calls) == 2
+    assert capsys.readouterr().err == ""
+
+
+def test_papers_without_id_are_skipped(items, capsys):
+    broken = copy.deepcopy(items[0])
+    del broken["paper"]["id"]
+    papers = hf.fetch_day(DAY, get=FakeApi([*items, broken]), sleep=lambda s: None)
+    assert [hf.paper_id_of(p) for p in papers] == [it["paper"]["id"] for it in items]
+    assert "sans id" in capsys.readouterr().err
+
+
+def test_retries_on_network_error(items):
+    api, sleeps = FakeApi(items, errors=[requests.ConnectionError("coupure")]), []
+    assert len(hf.fetch_day(DAY, get=api, sleep=sleeps.append)) == 4
+    assert sleeps == [hf.RETRY_WAIT]
+
+
+def test_no_days_means_no_call(items):
+    api = FakeApi(items)
+    assert hf.fetch_huggingface([], get=api, sleep=lambda s: None) == []
+    assert api.calls == []
+
+
+# --- DAG : jours à collecter -----------------------------------------------------------------
+
+def test_days_to_collect_catches_up_missed_days():
+    lag = date(2026, 11, 26)
+    assert hf.days_to_collect(None, lag) == [lag]                          # base vide
+    assert hf.days_to_collect(lag - timedelta(days=1), lag) == [lag]       # cas normal
+    assert hf.days_to_collect(lag, lag) == [lag]                           # déjà à jour
+    assert hf.days_to_collect(lag + timedelta(days=2), lag) == [lag]       # collecte manuelle récente
+    assert hf.days_to_collect(lag - timedelta(days=3), lag) == [           # 2 passages manqués
+        lag - timedelta(days=2), lag - timedelta(days=1), lag]
+    capped = hf.days_to_collect(lag - timedelta(days=60), lag)             # longue coupure
+    assert len(capped) == hf.MAX_CATCHUP_DAYS and capped[-1] == lag
+
+
+def test_last_collected_day():
+    class Conn:
+        def __init__(self, day):
+            self.day = day
+
+        def execute(self, sql, params):
+            assert params == ["huggingface"]
+            return self
+
+        def fetchone(self):
+            return {"day": self.day}
+
+    assert hf.last_collected_day(Conn("2026-11-23")) == date(2026, 11, 23)
+    assert hf.last_collected_day(Conn(None)) is None
 
 
 def test_retries_on_rate_limit(items):
@@ -187,6 +250,14 @@ def test_main_dry_run_on_a_weekend(items, monkeypatch, capsys):
     assert "rien n'a été écrit" in out
 
 
+def test_main_rejects_since_after_default_until(monkeypatch, capsys):
+    future = hf.default_day() + timedelta(days=2)
+    monkeypatch.setattr(sys, "argv", ["huggingface", "--dry-run", "--since", future.isoformat()])
+    with pytest.raises(SystemExit):
+        hf.main()
+    assert "est après J-3" in capsys.readouterr().err
+
+
 # --- Nettoyage : règles de sélection ---------------------------------------------------------
 
 def test_selection_issues():
@@ -232,11 +303,14 @@ class FakeCursor:
 
     def executemany(self, sql, params):
         self.db.upserts.extend(params)
+        for p in params:  # upsert : une ligne par raw_id
+            if p["raw_id"] not in self.db.articles.values():
+                self.db.articles[max(self.db.articles, default=0) + 1] = p["raw_id"]
 
 
 class FakeDb:
-    """Imite les requêtes de processing/clean.py sur des listes en mémoire.
-    `articles` : [(id de l'article, raw_id)] déjà présents dans la table articles."""
+    """Imite les requêtes de processing/clean.py sur des listes en mémoire, en appliquant les
+    écritures (upserts, suppressions) à `articles` : {id de l'article: raw_id}."""
 
     def __init__(self, raws, articles=()):
         self.raws, self.articles = raws, dict(articles)
@@ -259,6 +333,8 @@ class FakeDb:
                     for a_id, raw_id in self.articles.items()]
         elif sql.startswith("DELETE FROM articles"):
             self.deleted.extend(params[0])
+            for a_id in params[0]:
+                del self.articles[a_id]  # KeyError si la ligne n'existe pas (ou plus)
             rows = []
         else:
             raise AssertionError(f"requête inattendue : {sql}")
@@ -289,6 +365,10 @@ def test_process_selects_and_removes_arxiv_duplicate():
     }
     assert report["removed"] == [("Paper 2611.29897", [clean.DUPLICATE_REASON])]
     assert db.deleted == [100]
+    assert sorted(db.articles.values()) == [1, 3]  # les lignes écrites ne sont pas retirées
+    # second passage : mêmes comptes, plus rien à retirer
+    again = clean.process(db, reprocess_all=True)
+    assert (again["examined"], len(again["rejected"]), again["removed"]) == (5, 3, [])
 
 
 def test_hf_run_also_removes_arxiv_duplicates():
@@ -298,6 +378,7 @@ def test_hf_run_also_removes_arxiv_duplicates():
     assert report["examined"] == 3
     assert [w["raw_id"] for w in db.upserts] == [3]
     assert db.deleted == [100]
+    assert sorted(db.articles.values()) == [3]
 
 
 def test_dry_run_writes_and_removes_nothing():

@@ -226,7 +226,9 @@ ON CONFLICT (raw_id) DO UPDATE SET
 
 
 def process(conn, reprocess_all=False, source=None, dry_run=False):
-    """Nettoie les raw_articles et remplit articles. Renvoie un petit bilan (dict)."""
+    """Nettoie les raw_articles et remplit articles. Renvoie un petit bilan (dict).
+    Retire aussi d'articles les lignes que la sélection écarte désormais (remove_deselected),
+    quelle que soit la source traitée : bilan["removed"]."""
     where, params = [], []
     if not reprocess_all:
         where.append("a.id IS NULL")          # pas encore de version propre
