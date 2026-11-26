@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import FastAPI, Query
 
 from core.db import get_connection
@@ -35,3 +37,39 @@ def feed(
         rows = conn.execute(sql, params).fetchall()
 
     return rows
+
+# --- Routes utilisées par le front Streamlit (app/data.py) ---
+
+ARTICLES_SQL = """
+SELECT a.id, a.title, a.abstract, a.summary, a.theme, a.url, a.published_at,
+       a.primary_category, r.source
+FROM articles a
+JOIN raw_articles r ON r.id = a.raw_id
+WHERE a.published_at >= %(since)s OR %(since)s IS NULL
+ORDER BY a.published_at DESC NULLS LAST, a.id DESC
+"""
+
+STATS_SQL = """
+SELECT
+    (SELECT count(*) FROM articles)                                         AS total,
+    (SELECT count(*) FROM raw_articles WHERE fetched_at >= %(week)s)        AS collected_week,
+    (SELECT count(DISTINCT source) FROM raw_articles)                       AS sources,
+    (SELECT max(fetched_at) FROM raw_articles)                              AS last_fetch
+"""
+
+
+# GET /articles : les articles nettoyés, avec leur source
+# /articles?days=7 : seulement ceux des 7 derniers jours (sans days : tout)
+@app.get("/articles")
+def articles(days: int | None = Query(None, ge=1)):
+    since = datetime.now(timezone.utc) - timedelta(days=days) if days else None
+    with get_connection() as conn:
+        return conn.execute(ARTICLES_SQL, {"since": since}).fetchall()
+
+
+# GET /stats : les chiffres du bandeau (total, collectés cette semaine, sources, dernière collecte)
+@app.get("/stats")
+def stats():
+    week = datetime.now(timezone.utc) - timedelta(days=7)
+    with get_connection() as conn:
+        return conn.execute(STATS_SQL, {"week": week}).fetchone()

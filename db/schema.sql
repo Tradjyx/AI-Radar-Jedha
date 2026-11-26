@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS articles (
   embedding        vector(384)
 );
 
+-- Traçabilité des fiches en français (processing/summarize.py) : méthode « modèle · version de la
+-- consigne » et date d'écriture. ALTER plutôt que dans le CREATE : CREATE TABLE IF NOT EXISTS
+-- n'ajoute pas de colonne à une table qui existe déjà.
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS summary_method TEXT;
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS summarized_at  TIMESTAMPTZ;
+
 -- Comptes utilisateurs de l'app (connexion par pseudo + mot de passe).
 -- Le mot de passe n'est jamais stocké : seulement son empreinte (scrypt + sel), voir app/auth.py.
 -- interests : thèmes choisis à l'inscription (noms de processing/themes.py).

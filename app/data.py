@@ -1,41 +1,59 @@
-"""Lecture des données pour l'interface (lecture seule : aucune écriture dans Neon)."""
-from datetime import datetime, timedelta, timezone
+"""Lecture des données pour l'interface, via l'API FastAPI (api/main.py).
+
+Le front ne parle plus directement à Neon : il appelle l'API, qui lit la base.
+L'adresse de l'API se lit dans la variable API_URL du fichier .env
+(par défaut http://localhost:8000, l'adresse de `uvicorn api.main:app`).
+"""
+import os
+from datetime import datetime
 
 import pandas as pd
+import requests
+from dotenv import load_dotenv
 
-from core.db import get_connection
+load_dotenv()
 
-ARTICLES_SQL = """
-SELECT a.id, a.title, a.abstract, a.summary, a.theme, a.url, a.published_at,
-       a.primary_category, r.source
-FROM articles a
-JOIN raw_articles r ON r.id = a.raw_id
-WHERE a.published_at >= %(since)s OR %(since)s IS NULL
-ORDER BY a.published_at DESC NULLS LAST, a.id DESC
-"""
+API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
+TIMEOUT = 30  # secondes
 
-STATS_SQL = """
-SELECT
-    (SELECT count(*) FROM articles)                                         AS total,
-    (SELECT count(*) FROM raw_articles WHERE fetched_at >= %(week)s)        AS collected_week,
-    (SELECT count(DISTINCT source) FROM raw_articles)                       AS sources,
-    (SELECT max(fetched_at) FROM raw_articles)                              AS last_fetch
-"""
+COLUMNS = ["id", "title", "abstract", "summary", "theme", "url",
+           "published_at", "primary_category", "source"]
+
+
+class ApiError(RuntimeError):
+    """L'API est injoignable ou renvoie une erreur ; le message s'affiche tel quel dans le front."""
+
+
+def call_api(path, **params):
+    """GET sur l'API ; renvoie le JSON. Lève ApiError avec un message clair en cas d'échec."""
+    try:
+        response = requests.get(f"{API_URL}{path}", params=params, timeout=TIMEOUT)
+    except requests.RequestException as err:
+        raise ApiError(f"L'API ne répond pas ({API_URL}). Lancez-la avec "
+                       f"`uvicorn api.main:app`, ou vérifiez API_URL dans le .env.") from err
+    if not response.ok:
+        raise ApiError(f"L'API a renvoyé une erreur {response.status_code} sur {path}.")
+    return response.json()
 
 
 def load_articles(days=None):
     """Articles nettoyés, du plus récent au plus ancien. days=None : tout."""
-    since = datetime.now(timezone.utc) - timedelta(days=days) if days else None
-    with get_connection() as conn:
-        rows = conn.execute(ARTICLES_SQL, {"since": since}).fetchall()
-    return pd.DataFrame(rows, columns=["id", "title", "abstract", "summary", "theme", "url",
-                                       "published_at", "primary_category", "source"])
+    params = {"days": days} if days else {}
+    df = pd.DataFrame(call_api("/articles", **params), columns=COLUMNS)
+    # Une colonne qui mélange texte et vides (summary : seuls les papiers HF ont une fiche) reçoit
+    # NaN pour les vides. NaN passe pour vrai dans « summary or abstract » : on remet None.
+    text = [c for c in COLUMNS if c not in ("id", "published_at")]
+    df[text] = df[text].astype(object).where(df[text].notna(), None)
+    # le JSON transporte les dates en texte : on les remet en dates
+    df["published_at"] = pd.to_datetime(df["published_at"], utc=True)
+    return df
 
 
 def load_stats():
-    week = datetime.now(timezone.utc) - timedelta(days=7)
-    with get_connection() as conn:
-        return conn.execute(STATS_SQL, {"week": week}).fetchone()
+    stats = call_api("/stats")
+    if stats.get("last_fetch"):
+        stats["last_fetch"] = datetime.fromisoformat(stats["last_fetch"])
+    return stats
 
 
 def filter_articles(df, theme=None, query=""):

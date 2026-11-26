@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/
 
 from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
                       save_interests)
-from app.data import filter_articles, load_articles, load_stats  # noqa: E402
+from app.data import ApiError, filter_articles, load_articles, load_stats  # noqa: E402
 from processing.themes import OTHER, THEMES  # noqa: E402
 
 st.set_page_config(page_title="AI Radar", page_icon="📡", layout="wide")
@@ -222,6 +222,15 @@ def cached_stats():
     return load_stats()
 
 
+def from_api(load, *args):
+    """Appelle l'API ; si elle ne répond pas, affiche un message propre et arrête la page."""
+    try:
+        return load(*args)
+    except ApiError as err:
+        st.error(f"**Données indisponibles.** {err}")
+        st.stop()
+
+
 def fr_date(value):
     if value is None or str(value) == "NaT":
         return ""
@@ -268,7 +277,7 @@ def ago(ts):
     return f"{hours} h" if hours < 48 else f"{hours // 24} j"
 
 
-stats = cached_stats()
+stats = from_api(cached_stats)
 
 palette = st.query_params.get("ambiance", DEFAULT_PALETTE)
 if palette not in PALETTES:
@@ -410,9 +419,20 @@ with left:
                                 label_visibility="collapsed") or "Pour vous"
     st.markdown('<div class="label">Période</div>', unsafe_allow_html=True)
     period = st.selectbox("Période", list(PERIODS), index=0, label_visibility="collapsed")
-    articles = cached_articles(PERIODS[period])
+    articles = from_api(cached_articles, PERIODS[period])
     if mode == "Pour vous":  # seulement les thèmes choisis par l'utilisateur
         articles = articles[articles["theme"].isin(interests)]
+
+    # Filtre par source, avant les thèmes : les compteurs de thèmes suivent la source choisie
+    by_source = articles["source"].value_counts()
+    source_names = sorted(by_source.index, key=lambda s: (s != "huggingface", s))  # HF d'abord
+    source_labels = {"Toutes": f"Toutes · {len(articles)}",
+                     **{s: f"{SOURCE_LABELS.get(s, s)} · {by_source[s]}" for s in source_names}}
+    st.markdown('<div class="label">Source</div>', unsafe_allow_html=True)
+    source = st.pills("Source", ["Toutes", *source_names], default="Toutes",
+                      format_func=source_labels.get, label_visibility="collapsed") or "Toutes"
+    if source != "Toutes":
+        articles = articles[articles["source"] == source]
 
     counts = articles["theme"].fillna(OTHER).value_counts()
     theme_names = [t for t in [*THEMES, OTHER] if counts.get(t, 0)]
@@ -451,7 +471,7 @@ with center:
                 f'<div class="feed-sub"><b>{len(feed)}</b> articles · {period.lower()}{search}</div>',
                 unsafe_allow_html=True)
 
-    key = (mode, period, choice, query)
+    key = (mode, period, source, choice, query)
     if st.session_state.get("feed_key") != key:  # nouveau filtre : on repart de la 1re page
         st.session_state.feed_key, st.session_state.shown = key, PAGE_SIZE
 
