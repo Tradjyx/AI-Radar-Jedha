@@ -11,12 +11,11 @@ du .env ; SUMMARY_MODEL permet de changer de modèle.
 import argparse
 import os
 import re
-import time
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 
+from core import llm
 from processing.clean import detect_language
 
 load_dotenv()  # avant de lire SUMMARY_MODEL (et OPENROUTER_API_KEY) dans le .env
@@ -39,27 +38,8 @@ def ask_llm(title, abstract, rejected=None):
                 {"role": "user", "content": f"Titre : {title}\n\nAbstract : {abstract}"}]
     if rejected:
         messages += [{"role": "assistant", "content": rejected}, {"role": "user", "content": RETRY}]
-    for attempt in range(3):
-        if attempt:
-            time.sleep(5 * attempt)
-        try:
-            response = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"},
-                json={"model": MODEL, "messages": messages, "max_tokens": 300,
-                      "reasoning": {"enabled": False},  # sinon Qwen réfléchit trop et coupe la fiche
-                      "usage": {"include": True}},      # coût réel de l'appel dans usage.cost
-                timeout=60,
-            )
-        except requests.RequestException:
-            continue  # réseau : on réessaie
-        if response.status_code in (429, 500, 502, 503, 504):
-            continue  # service saturé : on réessaie
-        response.raise_for_status()
-        data = response.json()
-        fiche = " ".join(data["choices"][0]["message"]["content"].split())
-        return fiche, data["usage"]["cost"]
-    raise RuntimeError("OpenRouter ne répond pas après 3 essais")
+    fiche, cost = llm.ask(MODEL, messages, max_tokens=300)
+    return " ".join(fiche.split()), cost
 
 
 def is_valid(fiche):
