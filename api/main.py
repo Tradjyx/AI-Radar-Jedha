@@ -1,8 +1,14 @@
+import os
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
-from fastapi import FastAPI, Query
+import requests
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, StringConstraints
 
 from core.db import get_connection
+from core.llm import LLMError
+from rag.answer import answer
 
 # On crée l'application : c'est le "serveur"
 app = FastAPI(title="AI Radar API")
@@ -73,3 +79,21 @@ def stats():
     week = datetime.now(timezone.utc) - timedelta(days=7)
     with get_connection() as conn:
         return conn.execute(STATS_SQL, {"week": week}).fetchone()
+
+
+# POST /chat : réponse du radar à une question, avec ses sources (rag/answer.py)
+# Corps : {"question": "..."} ; espaces retirés, puis 1 à 500 caractères (sinon 422)
+class ChatRequest(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+@app.post("/chat")
+def chat(body: ChatRequest):
+    if not os.getenv("OPENROUTER_API_KEY"):
+        raise HTTPException(503, "Le chat n'est pas configuré : la clé OPENROUTER_API_KEY "
+                                 "manque dans le .env de l'API.")
+    try:
+        return answer(body.question)
+    except (LLMError, requests.RequestException) as err:  # service saturé, clé refusée, crédit épuisé
+        raise HTTPException(502, "Le service de réponse (OpenRouter) a échoué : service saturé, "
+                                 "clé refusée ou crédit épuisé. Réessayez plus tard.") from err
