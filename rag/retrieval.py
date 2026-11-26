@@ -26,7 +26,7 @@ def retrieve_articles(question, limit=20, min_similarity=0.5, days=None):
 
     # Recherche vectorielle dans Neon
     sql = """
-        SELECT id, title, abstract, url, published_at,
+        SELECT id, title, abstract, summary, url, published_at,
                1 - (embedding <=> CAST(%(embedding)s AS vector))
                AS similarity
         FROM articles
