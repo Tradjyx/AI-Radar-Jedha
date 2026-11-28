@@ -44,3 +44,30 @@ python -m rag.answer "Comment donner une mémoire à long terme à un agent ?"
 ```
 
 Tests run offline: `pip install -r requirements-dev.txt`, then `python -m pytest -q`.
+
+## Evaluate the chat
+
+`eval/` measures the chat on a fixed set of 50 questions (`eval/golden_dataset.json`): 36 on topics covered by the radar, each with the ids of the articles that answer it, 7 off-topic questions that must get no source, and 7 AI questions the radar does not cover. The search only looks at articles up to the `max_article_id` of the set, so a run can be replayed and compared with the previous ones even when new articles arrive. Choices behind it: `docs/decisions/` (DEC-01, DEC-02).
+
+```bash
+pip install -r requirements-dev.txt                    # includes mlflow
+python -m eval.run --retrieval-only                    # search metrics only, free
+python -m eval.run                                     # search + answers (about $0.005 of LLM calls)
+python -m eval.run --min-similarity 0.5 --run-name threshold-0.50   # try another setting
+python -m eval.run --ui                                # compare the runs on http://localhost:8920
+```
+
+`--limit` and `--min-similarity` default to the settings of the chat (`rag/answer.py`). The script uses the code of the chat as it is, it never changes it.
+
+Each run is stored in MLflow: settings and averages in the `mlflow` schema of the Neon database (built from `DATABASE_URL`, no new variable), the question-by-question table in `data/mlflow/artifacts/` on the machine that ran it (not versioned).
+
+| Metric | Meaning |
+|---|---|
+| `hit_rate`, `mrr` | on-topic questions: an expected article is among the sources found, and how high (1 / rank of the first one) |
+| `blocked_rate` | off-topic questions: no source passes the threshold |
+| `limite_sources` | uncovered AI questions: average number of sources found (for information) |
+| `expected_cited_rate` | on-topic questions: the answer cites an expected article |
+| `valid_citations_rate` | every [n] in the answer points to a source given to the LLM |
+| `short_rate` | the answer has 100 words or fewer |
+| `no_source_rate` | off-topic questions: the fixed answer "Le radar n'a pas d'article sur ce sujet." |
+| `total_cost`, `mean_seconds` | cost of the LLM calls in $, average time of an answer |
