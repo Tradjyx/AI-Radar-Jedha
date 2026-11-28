@@ -29,12 +29,12 @@ def cited_numbers(text):
     return numbers
 
 
-def answer(question):
+def answer(question, limit=LIMIT, min_similarity=MIN_SIMILARITY, max_id=None):
     """Renvoie {answer, sources, cost}. Sans article assez proche, Qwen n'est pas appelé.
 
     Qwen lit les abstracts (build_context), jamais les fiches françaises, qui résument trop
     et contiennent parfois des erreurs. Les fiches servent seulement à afficher les sources."""
-    articles = retrieve_articles(question, limit=LIMIT, min_similarity=MIN_SIMILARITY)
+    articles = retrieve_articles(question, limit=limit, min_similarity=min_similarity, max_id=max_id)
     if not articles:
         return {"answer": NO_SOURCE, "sources": [], "cost": 0.0}
     messages = [{"role": "system", "content": PROMPT},

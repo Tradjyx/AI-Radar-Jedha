@@ -34,7 +34,7 @@ def fake_llm(reply, calls):
 
 def test_no_article_means_fixed_answer_without_llm(monkeypatch):
     calls = []
-    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity: [])
+    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, max_id: [])
     monkeypatch.setattr(ra.llm, "ask", fake_llm("ne doit pas servir", calls))
     assert ra.answer("Qui a gagné la Coupe du monde 2022 ?") == \
         {"answer": ra.NO_SOURCE, "sources": [], "cost": 0.0}
@@ -44,7 +44,7 @@ def test_no_article_means_fixed_answer_without_llm(monkeypatch):
 def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
     calls, asked = [], {}
 
-    def retrieve(question, limit, min_similarity):
+    def retrieve(question, limit, min_similarity, max_id):
         asked.update(limit=limit, min_similarity=min_similarity)
         return ARTICLES
 
@@ -85,7 +85,7 @@ def test_empty_llm_answer_is_an_llm_error(monkeypatch):
 def test_llm_error_goes_up(monkeypatch):
     def broken(model, messages, max_tokens):
         raise llm.LLMError("OpenRouter ne répond pas après 3 essais")
-    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity: ARTICLES)
+    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, max_id: ARTICLES)
     monkeypatch.setattr(ra.llm, "ask", broken)
     with pytest.raises(llm.LLMError):
         ra.answer("Mémoire d'agent ?")
