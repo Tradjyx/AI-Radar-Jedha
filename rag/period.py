@@ -1,39 +1,46 @@
 """Repère une période dans la question : "la semaine dernière", "il y a 3 semaines"...
 
     find_period("Quoi de neuf la semaine dernière ?")    ->  (7, 14)
-    remove_period("Quoi de neuf la semaine dernière ?")  ->  "Quoi de neuf ?"
+    remove_period("Quoi de neuf la semaine dernière ?")  ->  "Quoi de neuf?"
 
 Le résultat de find_period est (plus_récent, plus_ancien) en jours : on veut les articles
-publiés il y a au moins `plus_récent` jours et au plus `plus_ancien` jours. Sans période : None.
-remove_period enlève l'expression de temps : elle ne parle pas du sujet et brouille la recherche.
+publiés il y a au moins `plus_récent` jours et au plus `plus_ancien` jours (None = sans limite).
+Sans période : None. remove_period enlève l'expression de temps : elle ne parle pas du sujet
+et brouille la recherche.
+
+Ce sont des motifs écrits d'avance (pas de la compréhension) : une tournure qu'on n'a pas prévue
+n'est pas reconnue, et la question est alors traitée sans filtre de dates.
 """
 import re
 import unicodedata
 
 NOMBRES = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6,
            "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12}
-UNITES = {"jour": 1, "semaine": 7, "mois": 30}  # une unité en nombre de jours
 
-NOMBRE = r"(\d+|" + "|".join(NOMBRES) + r")"
-UNITE = r"(jour|semaine|mois)s?"
+# Les motifs sont écrits sur du texte sans accents ni majuscules (voir simplify)
+NOMBRE = r"(\d+|" + "|".join(sorted(NOMBRES, key=len, reverse=True)) + r")"
+UNITE = r"(jours?|semaines?|sem|mois)\b"
+IL_Y_A = r"\b(?:il\s+)?y\s*'?\s*a\b"          # "il y a", "il y'a", "y a", "y'a", "ya"
 
-# "il y a 3 semaines" : la période autour de ce moment-là
-IL_Y_A = re.compile(rf"\bil y a {NOMBRE} {UNITE}\b")
-# "depuis 2 semaines", "les 5 derniers jours" : de maintenant jusqu'à N unités en arrière
-DEPUIS = re.compile(rf"\bdepuis {NOMBRE} {UNITE}\b")
-DERNIERS = re.compile(rf"\b{NOMBRE} dernier(?:e)?s? {UNITE}\b")
+QUELQUES_JOURS = re.compile(rf"{IL_Y_A}\s+quelques\s+jours?\b")
+PLUS_DE = re.compile(rf"{IL_Y_A}\s+plus\s+de\s+{NOMBRE}\s*{UNITE}")
+MOINS_DE = re.compile(rf"{IL_Y_A}\s+moins\s+de\s+{NOMBRE}\s*{UNITE}")
+IL_Y_A_N = re.compile(rf"{IL_Y_A}\s*{NOMBRE}\s*{UNITE}")           # la période autour de ce moment
+DEPUIS = re.compile(rf"\bdepuis\s+{NOMBRE}\s*{UNITE}")             # de maintenant à N unités en arrière
+DERNIERS = re.compile(rf"\b{NOMBRE}\s+derni(?:er|ere)s?\s+{UNITE}")  # "les 5 derniers jours"
 
 # Expressions fixes, de la plus précise à la moins précise : (plus_récent, plus_ancien)
 FIXES = [
-    (re.compile(r"\bsemaine (?:derniere|passee)\b"), (7, 14)),
-    (re.compile(r"\bmois (?:dernier|passe)\b"), (30, 60)),
-    (re.compile(r"\b(?:cette semaine|derniers jours|dernieres 24 heures)\b"), (0, 7)),
-    (re.compile(r"\bce mois(?:-ci)?(?!\w)"), (0, 30)),
+    (re.compile(r"\bavant[-\s]hier\b"), (1, 3)),
+    (re.compile(r"\bsemaine\s+(?:derniere|passee?|precedente|d'avant)\b"), (7, 14)),
+    (re.compile(r"\bmois\s+(?:dernier|passee?|precedent|d'avant)\b"), (30, 60)),
+    (re.compile(r"\b(?:cette\s+semaine|derniers\s+jours|dernieres\s+24\s+heures)\b"), (0, 7)),
+    (re.compile(r"\bce\s+mois(?:-ci)?(?!\w)"), (0, 30)),
     (re.compile(r"\baujourd'hui\b"), (0, 1)),
     (re.compile(r"\bhier\b"), (0, 2)),
 ]
 # Petits mots collés devant l'expression : "de la semaine dernière", "du mois dernier"...
-MOTS_AVANT = re.compile(r"(?:\b(?:depuis|pendant|durant|dans|sur|de|du|des|la|le|les|l'|cette|ces|ce)\s*)+$",
+MOTS_AVANT = re.compile(r"(?:\b(?:depuis|pendant|durant|dans|sur|de|du|des|la|le|les|cette|ces|ce)\s*|\b[ld]')+$",
                         re.IGNORECASE)
 
 
@@ -49,8 +56,14 @@ def simplify(text):
     return "".join(simple), positions
 
 
-def to_number(word):
-    return int(word) if word.isdigit() else NOMBRES[word]
+def to_days(number, unit):
+    """"3", "semaines" -> 21."""
+    count = int(number) if number.isdigit() else NOMBRES[number]
+    return count * (1 if unit.startswith("j") else 7 if unit.startswith("sem") else 30)
+
+
+def unit_days(unit):
+    return to_days("1", unit)
 
 
 def search_period(question):
@@ -58,16 +71,28 @@ def search_period(question):
     (début, fin) = où se trouve l'expression dans le texte simplifié."""
     text, _ = simplify(question)
 
-    found = IL_Y_A.search(text)
+    found = QUELQUES_JOURS.search(text)
     if found:
-        days = to_number(found.group(1)) * UNITES[found.group(2)]
-        margin = max(1, UNITES[found.group(2)] // 2)
+        return (2, 7), found.span()
+
+    found = PLUS_DE.search(text)
+    if found:
+        return (to_days(*found.groups()), None), found.span()
+
+    found = MOINS_DE.search(text)
+    if found:
+        return (0, to_days(*found.groups())), found.span()
+
+    found = IL_Y_A_N.search(text)
+    if found:
+        days = to_days(*found.groups())
+        margin = max(1, unit_days(found.group(2)) // 2)
         return (max(0, days - margin), days + margin), found.span()
 
     for pattern in (DEPUIS, DERNIERS):
         found = pattern.search(text)
         if found:
-            return (0, to_number(found.group(1)) * UNITES[found.group(2)]), found.span()
+            return (0, to_days(*found.groups())), found.span()
 
     for pattern, period in FIXES:
         found = pattern.search(text)

@@ -11,6 +11,7 @@ from core import llm
 from rag.context import build_context
 from rag.period import find_period, remove_period
 from rag.retrieval import retrieve_articles
+from rag.translate import to_english
 
 MODEL = "qwen/qwen3.7-flash"
 PROMPT = Path(__file__).with_name("answer_prompt.txt").read_text()
@@ -38,12 +39,14 @@ def answer(question):
     et contiennent parfois des erreurs. Les fiches servent seulement à afficher les sources."""
     period = find_period(question)  # ex. "la semaine dernière" -> (7, 14), sinon None
     min_days, days = period or (None, None)
-    # On cherche avec la question sans son expression de temps (elle ne parle pas du sujet) ;
-    # Qwen, lui, reçoit la question complète.
-    articles = retrieve_articles(remove_period(question), limit=LIMIT, min_similarity=MIN_SIMILARITY,
+    # On cherche avec la question sans son expression de temps (elle ne parle pas du sujet) et
+    # traduite en anglais (les articles sont en anglais) ; Qwen, lui, reçoit la question d'origine.
+    search_text, translation_cost = to_english(remove_period(question))
+    articles = retrieve_articles(search_text, limit=LIMIT, min_similarity=MIN_SIMILARITY,
                                  days=days, min_days=min_days)
     if not articles:
-        return {"answer": NO_SOURCE_PERIOD if period else NO_SOURCE, "sources": [], "cost": 0.0}
+        return {"answer": NO_SOURCE_PERIOD if period else NO_SOURCE, "sources": [],
+                "cost": translation_cost}
     messages = [{"role": "system", "content": PROMPT},
                 {"role": "user", "content": f"{build_context(articles)}\n\nQuestion : {question}"}]
     text, cost = llm.ask(MODEL, messages, max_tokens=400)
@@ -52,12 +55,12 @@ def answer(question):
                 "published_at": a["published_at"], "summary": a["summary"],
                 "abstract": a["abstract"], "similarity": round(a["similarity"], 3)}
                for n, a in enumerate(articles, start=1) if n in cited]
-    return {"answer": text.strip(), "sources": sources, "cost": cost}
+    return {"answer": text.strip(), "sources": sources, "cost": cost + translation_cost}
 
 
 if __name__ == "__main__":
     result = answer(" ".join(sys.argv[1:]) or input("Pose ta question : "))
     print(result["answer"], "\n")
     for s in result["sources"]:
-        print(f"[{s['n']}] ({s['similarity']}) {s['title']}\n    {s['url']}")
+        print(f"[{s['n']}] ({s['similarity']}) {str(s['published_at'])[:10]} {s['title']}\n    {s['url']}")
     print(f"\nCoût : {result['cost']:.5f} $")
