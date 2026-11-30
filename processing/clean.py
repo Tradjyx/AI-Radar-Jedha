@@ -146,17 +146,32 @@ PRIORITY_SOURCE = "huggingface"
 SUPERSEDED_SOURCES = {"arxiv"}
 DUPLICATE_REASON = "doublon : version Hugging Face prioritaire"
 
+# arXiv : aucun vote le jour de la sortie. On garde un papier s'il montre un signal de qualité :
+# accepté à une conférence ou une revue (champ comment), ou code publié (lien GitHub).
+ARXIV_VENUE = re.compile(r"\b(accepted|to appear|neurips|nips|iclr|icml|acl|emnlp|naacl|eacl|"
+                         r"coling|cvpr|iccv|eccv|aaai|ijcai|kdd|sigir|colm|tmlr|jmlr)\b", re.I)
+GITHUB_LINK = re.compile(r"github\.com/", re.I)
+NO_SIGNAL_REASON = "arXiv sans signal (ni conférence, ni GitHub)"
+
+
+def arxiv_has_signal(comment, content):
+    return bool(ARXIV_VENUE.search(comment or "")
+                or GITHUB_LINK.search(f"{comment or ''} {content or ''}"))
+
 
 def votes_reason(threshold):
     return f"moins de {threshold} votes"
 
 
-def selection_issues(source, external_id, upvotes, priority_ids):
+def selection_issues(source, external_id, upvotes, priority_ids, comment=None, content=None):
     """Raisons d'écarter un brut d'articles, en plus du contrôle qualité (liste vide = gardé).
-    `priority_ids` : external_id des bruts de PRIORITY_SOURCE."""
+    `priority_ids` : external_id des bruts de PRIORITY_SOURCE.
+    `comment`, `content` : champs du payload arXiv, pour arxiv_has_signal."""
     issues = []
     if source in MIN_UPVOTES and int(upvotes or 0) < MIN_UPVOTES[source]:
         issues.append(votes_reason(MIN_UPVOTES[source]))
+    if source == "arxiv" and not arxiv_has_signal(comment, content):
+        issues.append(NO_SIGNAL_REASON)
     if source in SUPERSEDED_SOURCES and external_id in priority_ids:
         issues.append(DUPLICATE_REASON)
     return issues
@@ -171,17 +186,19 @@ def load_priority_ids(conn):
 def remove_deselected(conn, priority_ids, dry_run=False):
     """Retire d'articles les lignes que la sélection écarte désormais (le brut reste en base).
 
-    Deux cas : un papier arXiv déjà dans articles quand sa version HF arrive, et un papier
-    passé sous un seuil de votes relevé. Lancé à chaque nettoyage, quelle que soit la source
-    traitée. Les refus du contrôle qualité ne retirent rien (comportement inchangé).
+    Trois cas : un papier arXiv déjà dans articles quand sa version HF arrive, un papier arXiv
+    sans signal de qualité (arxiv_has_signal), et un papier passé sous un seuil de votes relevé.
+    Lancé à chaque nettoyage, quelle que soit la source traitée. Les refus du contrôle qualité ne retirent rien (comportement inchangé).
     Renvoie [(titre, raisons)] des lignes retirées (à retirer, en dry-run)."""
     rows = conn.execute(
-        "SELECT a.id, a.title, r.source, r.external_id, r.payload -> 'upvotes' AS upvotes "
+        "SELECT a.id, a.title, r.source, r.external_id, r.payload -> 'upvotes' AS upvotes, "
+        "r.payload ->> 'comment' AS comment, r.payload ->> 'content' AS content "
         "FROM articles a JOIN raw_articles r ON r.id = a.raw_id ORDER BY a.id"
     ).fetchall()
     ids, removed = [], []
     for r in rows:
-        issues = selection_issues(r["source"], r["external_id"], r["upvotes"], priority_ids)
+        issues = selection_issues(r["source"], r["external_id"], r["upvotes"], priority_ids,
+                                  r["comment"], r["content"])
         if issues:
             ids.append(r["id"])
             removed.append((r["title"][:70], issues))
@@ -247,7 +264,8 @@ def process(conn, reprocess_all=False, source=None, dry_run=False):
     for r in rows:
         # sélection d'abord : un papier écarté n'a pas besoin d'être nettoyé
         issues = selection_issues(r["source"], r["external_id"], r["payload"].get("upvotes"),
-                                  priority_ids)
+                                  priority_ids, r["payload"].get("comment"),
+                                  r["payload"].get("content"))
         if issues:
             title = " ".join((r["payload"].get("title") or "").split())
             rejected.append((title[:70] or f"raw_id={r['id']}", issues))
