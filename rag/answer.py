@@ -33,7 +33,10 @@ def cited_numbers(text):
 
 
 def answer(question):
-    """Renvoie {answer, sources, cost}. Sans article assez proche, Qwen n'est pas appelé.
+    """Renvoie {answer, sources, other_sources, cost}. Sans article assez proche, Qwen n'est pas appelé.
+
+    sources = les articles cités dans la réponse ; other_sources = les articles trouvés mais pas
+    cités par Qwen (affichés à part : seules les sources citées servent au profil).
 
     Qwen lit les abstracts (build_context), jamais les fiches françaises, qui résument trop
     et contiennent parfois des erreurs. Les fiches servent seulement à afficher les sources."""
@@ -46,16 +49,19 @@ def answer(question):
                                  days=days, min_days=min_days)
     if not articles:
         return {"answer": NO_SOURCE_PERIOD if period else NO_SOURCE, "sources": [],
-                "cost": translation_cost}
+                "other_sources": [], "cost": translation_cost}
     messages = [{"role": "system", "content": PROMPT},
                 {"role": "user", "content": f"{build_context(articles)}\n\nQuestion : {question}"}]
     text, cost = llm.ask(MODEL, messages, max_tokens=400)
-    cited = cited_numbers(text)  # on n'affiche que les sources utilisées dans la réponse
-    sources = [{"n": n, "id": a["id"], "title": a["title"], "url": a["url"],
-                "published_at": a["published_at"], "summary": a["summary"],
-                "abstract": a["abstract"], "similarity": round(a["similarity"], 3)}
-               for n, a in enumerate(articles, start=1) if n in cited]
-    return {"answer": text.strip(), "sources": sources, "cost": cost + translation_cost}
+    cited = cited_numbers(text)  # les sources citées dans la réponse ; les autres sont à part
+    found = [{"n": n, "id": a["id"], "title": a["title"], "url": a["url"],
+              "published_at": a["published_at"], "summary": a["summary"],
+              "abstract": a["abstract"], "similarity": round(a["similarity"], 3)}
+             for n, a in enumerate(articles, start=1)]
+    return {"answer": text.strip(),
+            "sources": [s for s in found if s["n"] in cited],
+            "other_sources": [s for s in found if s["n"] not in cited],
+            "cost": cost + translation_cost}
 
 
 if __name__ == "__main__":

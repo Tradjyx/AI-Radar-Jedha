@@ -298,12 +298,14 @@ def card(n, row, colors, user_id):
 </{tag}>"""
 
 
-def source_card(s):
-    """Source citée (fiche, sinon début de l'abstract). Le <div> évite que Markdown la mette dans un <p> qui la coupe."""
+def source_card(s, numbered=True):
+    """Source (fiche, sinon début de l'abstract). Le <div> évite que Markdown la mette dans un <p> qui la coupe.
+    numbered=False pour les articles non cités : leur numéro n'apparaît pas dans la réponse."""
     e = html.escape
     date = fr_date(datetime.fromisoformat(s["published_at"])) if s["published_at"] else ""
+    num = f'<span class="num">[{s["n"]}]</span>' if numbered else ""
     return (f'<div><a class="card" href="{e(s["url"] or "")}" target="_blank" rel="noopener noreferrer" '
-            f'style="--c:var(--accent)"><div class="meta"><span class="num">[{s["n"]}]</span>'
+            f'style="--c:var(--accent)"><div class="meta">{num}'
             f'<span>{date}</span></div><h3>{e(s["title"])}</h3>'
             f'<p>{e(short_text(s["summary"] or s["abstract"], 160))}</p></a></div>')
 
@@ -620,3 +622,7 @@ with right:
                     unsafe_allow_html=True)  # en HTML : la question s'affiche telle quelle
         st.markdown(reply["answer"].replace("$", r"\$"))  # $ : sinon Streamlit l'affiche en formule
         st.markdown("".join(source_card(s) for s in reply["sources"]), unsafe_allow_html=True)
+        others = reply.get("other_sources", [])  # trouvés par la recherche mais pas cités par la réponse
+        if others:
+            with st.expander(f"Autres articles trouvés ({len(others)})"):
+                st.markdown("".join(source_card(s, numbered=False) for s in others), unsafe_allow_html=True)
