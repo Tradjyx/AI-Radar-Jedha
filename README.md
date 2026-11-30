@@ -31,4 +31,5 @@ tests/        Tests (pytest)
 
 ## Quick start
 
-A rédiger
+1er terminal: .venv\Scripts\python -m uvicorn api.main:app --port 8000
+2eme terminal: .venv\Scripts\python -m streamlit run app/streamlit_app.py

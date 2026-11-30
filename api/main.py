@@ -51,7 +51,9 @@ SELECT a.id, a.title, a.abstract, a.summary, a.theme, a.url, a.published_at,
        a.primary_category, r.source
 FROM articles a
 JOIN raw_articles r ON r.id = a.raw_id
-WHERE a.published_at >= %(since)s OR %(since)s IS NULL
+WHERE (a.published_at >= %(since)s OR %(since)s IS NULL)
+  -- arXiv : seulement les 3 derniers jours dans le fil (le papier reste en base pour le RAG)
+  AND (r.source <> 'arxiv' OR a.published_at >= NOW() - INTERVAL '3 days')
 ORDER BY a.published_at DESC NULLS LAST, a.id DESC
 """
 
