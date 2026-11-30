@@ -49,6 +49,16 @@ CREATE TABLE IF NOT EXISTS users (
   last_login_at     TIMESTAMPTZ
 );
 
+-- Sessions « Se souvenir de moi » : le navigateur garde un jeton dans un cookie, la base ne garde
+-- que son empreinte SHA-256 (un vol de la base ne donne pas de jeton utilisable). Expire après
+-- 30 jours ; « Se déconnecter » supprime la ligne (voir app/auth.py).
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
 -- Journal des collectes : une ligne par appel à insert_raw_articles (voir log_run dans core/db.py).
 -- Dit quand et quoi (source, reçus, nouveaux, doublons, rejetés), pas qui ni comment.
 CREATE TABLE IF NOT EXISTS ingestion_runs (

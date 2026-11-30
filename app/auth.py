@@ -8,19 +8,25 @@ Sécurité :
 - les messages d'erreur ne disent pas si c'est le pseudo ou le mot de passe qui est faux.
 Tout est dans la bibliothèque standard Python : aucune dépendance en plus.
 
-Table utilisée : users (voir db/schema.sql).
+« Se souvenir de moi » : à la connexion, on crée un jeton aléatoire que le navigateur garde
+dans un cookie ; la base ne stocke que son empreinte SHA-256. Au rafraîchissement de la page,
+le cookie est relu et redonne l'utilisateur, tant que le jeton n'a pas expiré (SESSION_DAYS).
+
+Tables utilisées : users et user_sessions (voir db/schema.sql).
 """
 import base64
 import hashlib
 import hmac
 import os
 import re
+import secrets
 
 from core.db import get_connection
 from core.profile import refresh_profile
 
 USERNAME_RE = re.compile(r"^[a-z0-9_.-]{3,30}$")
 MIN_PASSWORD = 8
+SESSION_DAYS = 30  # durée de « Se souvenir de moi »
 
 # Paramètres scrypt (coût ~16 Mo de mémoire par calcul) : lent pour un attaquant, rapide pour nous
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
@@ -138,3 +144,47 @@ def _save_interests(conn, user_id, chosen):
     ).fetchone()
     refresh_profile(conn, user_id)  # les intérêts sont le point de départ du profil
     return user
+
+
+# --- Se souvenir de moi : sessions gardées dans un cookie ------------------------------------
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _with_conn(conn, fn, *args):
+    if conn is None:
+        with get_connection() as conn:
+            return fn(conn, *args)
+    return fn(conn, *args)
+
+
+def create_session(user_id, conn=None):
+    """Crée une session et renvoie le jeton à mettre dans le cookie (jamais stocké en clair)."""
+    token = secrets.token_urlsafe(32)
+    _with_conn(conn, lambda c: c.execute(
+        """INSERT INTO user_sessions (token_hash, user_id, expires_at)
+           VALUES (%s, %s, now() + make_interval(days => %s))""",
+        (_token_hash(token), user_id, SESSION_DAYS)))
+    return token
+
+
+def user_from_session(token, conn=None):
+    """L'utilisateur du jeton, ou None si le jeton est absent, inconnu ou expiré."""
+    if not token:
+        return None
+    return _with_conn(conn, lambda c: c.execute(
+        f"""SELECT {", ".join("u." + col for col in USER_COLUMNS.split(", "))}
+            FROM user_sessions s JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = %s AND s.expires_at > now()""",
+        (_token_hash(token),)).fetchone())
+
+
+def end_session(token, conn=None):
+    """Déconnexion : le jeton ne marche plus, même si le cookie traîne encore quelque part.
+    On en profite pour supprimer les sessions expirées."""
+    if not token:
+        return
+    _with_conn(conn, lambda c: c.execute(
+        "DELETE FROM user_sessions WHERE token_hash = %s OR expires_at <= now()",
+        (_token_hash(token),)))
