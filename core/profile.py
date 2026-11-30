@@ -10,14 +10,18 @@ avec :
 - chaque article ouvert (click)    : poids faible, positif ;
 - chaque 👍 (like)                  : poids fort, positif  -> le profil se rapproche de l'article ;
 - chaque 👎 (dislike)               : poids fort, négatif  -> le profil s'en éloigne ;
-- chaque question posée au chat    : poids faible, positif (vecteur de la question).
+- chaque question posée au chat    : poids fort, positif (vecteur de la question).
 
+Mémoire longue et mémoire courte : les centres d'intérêt gardent toujours leur poids, alors
+qu'un signal perd la moitié du sien toutes les HALF_LIFE_HOURS heures. Ce qu'on vient de faire
+compte donc plus que ce qu'on a fait la semaine dernière : le fil suit l'intérêt du moment.
 Plus l'utilisateur interagit, plus ses signaux pèsent face au point de départ.
 Le fil « Pour vous » trie ensuite les articles par proximité (cosinus) avec ce profil.
 
 Tables : users.profile_embedding et user_signals (voir db/schema.sql).
 """
 import json
+from datetime import datetime, timezone
 
 import numpy as np
 
@@ -26,8 +30,9 @@ WEIGHTS = {
     "click": 1.0,       # a ouvert l'article (compté une fois par article)
     "like": 3.0,        # 👍
     "dislike": -3.0,    # 👎
-    "chat": 1.0,        # question posée au chat
+    "chat": 3.0,        # question posée au chat : une intention claire, autant qu'un 👍
 }
+HALF_LIFE_HOURS = 24    # un signal perd la moitié de son poids toutes les 24 h
 MAX_SIGNALS = 500       # on ne garde que les signaux les plus récents
 VOTES = ("like", "dislike")
 
@@ -84,7 +89,7 @@ def get_votes(conn, user_id):
 
 # --- Calculer le profil --------------------------------------------------------------------
 
-def compute_profile(conn, user_id):
+def compute_profile(conn, user_id, now=None):
     """Moyenne pondérée des vecteurs (voir le haut du fichier). None si rien à moyenner."""
     terms = []  # (poids, vecteur)
 
@@ -98,7 +103,7 @@ def compute_profile(conn, user_id):
             terms.append((WEIGHTS["interests"], unit(to_array(base))))
 
     rows = conn.execute(
-        """SELECT s.article_id, s.kind, COALESCE(a.embedding, s.embedding)::text AS v
+        """SELECT s.article_id, s.kind, s.created_at, COALESCE(a.embedding, s.embedding)::text AS v
            FROM user_signals s LEFT JOIN articles a ON a.id = s.article_id
            WHERE s.user_id = %s AND COALESCE(a.embedding, s.embedding) IS NOT NULL
            ORDER BY s.created_at DESC LIMIT %s""",
@@ -110,9 +115,18 @@ def compute_profile(conn, user_id):
             if row["article_id"] in clicked:
                 continue
             clicked.add(row["article_id"])
-        terms.append((WEIGHTS[row["kind"]], unit(to_array(row["v"]))))
+        weight = WEIGHTS[row["kind"]] * recency(row["created_at"], now)
+        terms.append((weight, unit(to_array(row["v"]))))
 
     return combine(terms)
+
+
+def recency(created_at, now=None):
+    """Facteur entre 0 et 1 : 1 pour un signal tout juste émis, 0,5 après HALF_LIFE_HOURS,
+    0,25 après le double, etc."""
+    now = now or datetime.now(timezone.utc)
+    age_hours = max((now - created_at).total_seconds() / 3600, 0)
+    return 0.5 ** (age_hours / HALF_LIFE_HOURS)
 
 
 def combine(terms):

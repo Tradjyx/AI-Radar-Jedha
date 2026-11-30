@@ -1,12 +1,14 @@
 """Tests hors ligne du profil qui s'améliore (core/profile.py, POST /chat avec user_id) :
 ni Neon, ni modèle d'embeddings. Lancement : python -m pytest tests/test_profile.py
 """
+from datetime import datetime, timedelta, timezone
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from api import main
-from core.profile import WEIGHTS, combine, unit
+from core.profile import HALF_LIFE_HOURS, WEIGHTS, combine, recency, unit
 
 AGENTS, VISION = np.array([1.0, 0.0]), np.array([0.0, 1.0])  # deux thèmes « perpendiculaires »
 SOURCE = {"n": 1, "id": 7, "title": "Leto", "url": "https://example.org/7",
@@ -15,6 +17,25 @@ SOURCE = {"n": 1, "id": 7, "title": "Leto", "url": "https://example.org/7",
 
 def similarity(a, b):
     return float(unit(a) @ unit(b))
+
+
+# --- Mémoire courte : un signal perd la moitié de son poids par demi-vie -----------------------
+
+NOW = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+
+
+def test_recency_halves_every_half_life():
+    assert recency(NOW, NOW) == pytest.approx(1.0)
+    assert recency(NOW - timedelta(hours=HALF_LIFE_HOURS), NOW) == pytest.approx(0.5)
+    assert recency(NOW - timedelta(hours=2 * HALF_LIFE_HOURS), NOW) == pytest.approx(0.25)
+    assert recency(NOW + timedelta(minutes=5), NOW) == pytest.approx(1.0)  # horloges décalées
+
+
+def test_recent_question_outweighs_old_like():
+    old_like = (WEIGHTS["like"] * recency(NOW - timedelta(days=3), NOW), AGENTS)
+    new_question = (WEIGHTS["chat"] * recency(NOW, NOW), VISION)
+    profile = combine([old_like, new_question])
+    assert similarity(profile, VISION) > similarity(profile, AGENTS)
 
 
 # --- La moyenne pondérée ---------------------------------------------------------------------
