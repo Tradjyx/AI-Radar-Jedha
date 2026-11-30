@@ -11,8 +11,12 @@ def get_model():
     return load_model()
 
 
-def retrieve_articles(question, limit=20, min_similarity=0.5, days=None):
-    """Récupère les articles pertinents avec un filtre temporel facultatif."""
+def retrieve_articles(question, limit=20, min_similarity=0.5, days=None, min_days=None):
+    """Récupère les articles pertinents avec un filtre temporel facultatif.
+
+    days     : articles publiés il y a au plus `days` jours (None = pas de limite)
+    min_days : articles publiés il y a au moins `min_days` jours (None = pas de limite)
+    Exemple : days=14, min_days=7 -> les articles de la semaine dernière."""
 
     question = question.strip()
 
@@ -35,6 +39,10 @@ def retrieve_articles(question, limit=20, min_similarity=0.5, days=None):
             CAST(%(days)s AS integer) IS NULL
             OR published_at >= NOW() - CAST(%(days)s AS integer) * INTERVAL '1 day'
         )
+        AND (
+            CAST(%(min_days)s AS integer) IS NULL
+            OR published_at <= NOW() - CAST(%(min_days)s AS integer) * INTERVAL '1 day'
+        )
         ORDER BY embedding <=> CAST(%(embedding)s AS vector)
         LIMIT %(limit)s
     """
@@ -45,7 +53,8 @@ def retrieve_articles(question, limit=20, min_similarity=0.5, days=None):
             {
                 "embedding": embedding,
                 "limit": limit,
-                "days": days
+                "days": days,
+                "min_days": min_days
             }
         ).fetchall()
 
