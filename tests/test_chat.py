@@ -43,7 +43,7 @@ def test_no_article_means_fixed_answer_without_llm(monkeypatch):
     monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, **period: [])
     monkeypatch.setattr(ra.llm, "ask", fake_llm("ne doit pas servir", calls))
     assert ra.answer("Qui a gagné la Coupe du monde 2022 ?") == \
-        {"answer": ra.NO_SOURCE, "sources": [], "cost": 0.0}
+        {"answer": ra.NO_SOURCE, "sources": [], "other_sources": [], "cost": 0.0}
     assert calls == []
 
 
@@ -66,6 +66,8 @@ def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
     assert result["cost"] == 0.0001
     assert [(s["n"], s["id"], s["summary"], s["similarity"]) for s in result["sources"]] == \
         [(2, 9, None, 0.594)]
+    # l'article trouvé mais pas cité est renvoyé à part, avec son numéro de source
+    assert [(s["n"], s["id"], s["similarity"]) for s in result["other_sources"]] == [(1, 7, 0.696)]
 
 
 def test_period_in_the_question_filters_the_search(monkeypatch):
