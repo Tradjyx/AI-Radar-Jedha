@@ -62,7 +62,9 @@ ORDER BY a.published_at DESC NULLS LAST, a.id DESC
 STATS_SQL = """
 SELECT
     (SELECT count(*) FROM articles)                                         AS total,
-    (SELECT count(*) FROM raw_articles WHERE fetched_at >= %(week)s)        AS collected_week,
+    -- articles gardés après nettoyage (pas les bruts écartés, ex. papiers HF sous 50 votes)
+    (SELECT count(*) FROM articles a JOIN raw_articles r ON r.id = a.raw_id
+      WHERE r.fetched_at >= %(week)s)                                     AS collected_week,
     (SELECT count(DISTINCT source) FROM raw_articles)                       AS sources,
     (SELECT max(fetched_at) FROM raw_articles)                              AS last_fetch
 """
@@ -77,7 +79,7 @@ def articles(days: int | None = Query(None, ge=1)):
         return conn.execute(ARTICLES_SQL, {"since": since}).fetchall()
 
 
-# GET /stats : les chiffres du bandeau (total, collectés cette semaine, sources, dernière collecte)
+# GET /stats : les chiffres du bandeau (total, ajoutés en 7 jours, sources, dernière collecte)
 @app.get("/stats")
 def stats():
     week = datetime.now(timezone.utc) - timedelta(days=7)

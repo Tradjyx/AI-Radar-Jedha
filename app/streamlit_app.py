@@ -535,7 +535,7 @@ with left:
     st.markdown('<div class="label">Collecte · 7 jours</div>', unsafe_allow_html=True)
     st.markdown(f"""
 <div class="stats">
-  <div><b>{stats["collected_week"]}</b><span>articles collectés</span></div>
+  <div><b>{stats["collected_week"]}</b><span>articles ajoutés</span></div>
   <div><b>{stats["sources"]}</b><span>sources suivies</span></div>
   <div><b class="hot">{stats["total"]}</b><span>articles en base</span></div>
   <div><b>{len(THEMES)}</b><span>thèmes suivis</span></div>
