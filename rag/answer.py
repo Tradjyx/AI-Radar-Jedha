@@ -9,6 +9,7 @@ from pathlib import Path
 
 from core import llm
 from rag.context import build_context
+from rag.period import find_period, remove_period
 from rag.retrieval import retrieve_articles
 
 MODEL = "qwen/qwen3.7-flash"
@@ -18,6 +19,7 @@ PROMPT = Path(__file__).with_name("answer_prompt.txt").read_text()
 # attendu n'est pas toujours dans les 5 premiers ; Qwen ne cite ensuite que les utiles.
 LIMIT, MIN_SIMILARITY = 8, 0.45
 NO_SOURCE = "Le radar n'a pas d'article sur ce sujet."
+NO_SOURCE_PERIOD = "Le radar n'a pas d'article sur ce sujet pour cette période."
 
 
 def cited_numbers(text):
@@ -34,9 +36,14 @@ def answer(question):
 
     Qwen lit les abstracts (build_context), jamais les fiches françaises, qui résument trop
     et contiennent parfois des erreurs. Les fiches servent seulement à afficher les sources."""
-    articles = retrieve_articles(question, limit=LIMIT, min_similarity=MIN_SIMILARITY)
+    period = find_period(question)  # ex. "la semaine dernière" -> (7, 14), sinon None
+    min_days, days = period or (None, None)
+    # On cherche avec la question sans son expression de temps (elle ne parle pas du sujet) ;
+    # Qwen, lui, reçoit la question complète.
+    articles = retrieve_articles(remove_period(question), limit=LIMIT, min_similarity=MIN_SIMILARITY,
+                                 days=days, min_days=min_days)
     if not articles:
-        return {"answer": NO_SOURCE, "sources": [], "cost": 0.0}
+        return {"answer": NO_SOURCE_PERIOD if period else NO_SOURCE, "sources": [], "cost": 0.0}
     messages = [{"role": "system", "content": PROMPT},
                 {"role": "user", "content": f"{build_context(articles)}\n\nQuestion : {question}"}]
     text, cost = llm.ask(MODEL, messages, max_tokens=400)
