@@ -9,7 +9,7 @@ from pydantic import BaseModel, StringConstraints
 
 from core.db import get_connection
 from core.llm import LLMError
-from core.profile import get_votes, record_click, record_vote, refresh_profile
+from core.profile import get_votes, record_chat, record_click, record_vote, refresh_profile
 from rag.answer import answer
 
 # On crée l'application : c'est le "serveur"
@@ -87,6 +87,7 @@ def stats():
 # Corps : {"question": "..."} ; espaces retirés, puis 1 à 500 caractères (sinon 422)
 class ChatRequest(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    user_id: int | None = None  # facultatif : la question devient un signal du profil
 
 
 @app.post("/chat")
@@ -95,10 +96,28 @@ def chat(body: ChatRequest):
         raise HTTPException(503, "Le chat n'est pas configuré : la clé OPENROUTER_API_KEY "
                                  "manque dans le .env de l'API.")
     try:
-        return answer(body.question)
+        reply = answer(body.question)
     except (LLMError, requests.RequestException) as err:  # service saturé, clé refusée, crédit épuisé
         raise HTTPException(502, "Le service de réponse (OpenRouter) a échoué : service saturé, "
                                  "clé refusée ou crédit épuisé. Réessayez plus tard.") from err
+    if body.user_id is not None and reply["sources"]:
+        remember_question(body.user_id, body.question)
+    return reply
+
+
+def remember_question(user_id, question):
+    """La question devient un signal du profil (core/profile.py), seulement si le radar a trouvé
+    des articles : une question hors sujet ne déplace pas le profil. Un échec ici ne doit pas
+    empêcher la réponse d'arriver : on le note dans le terminal et on continue."""
+    from rag.retrieval import get_model  # déjà chargé par la recherche : encoder est immédiat
+    try:
+        vector = get_model().encode(question)
+        with get_connection() as conn:
+            if conn.execute("SELECT 1 FROM users WHERE id = %s", (user_id,)).fetchone():
+                record_chat(conn, user_id, question, vector)
+                refresh_profile(conn, user_id)
+    except Exception as err:  # noqa: BLE001
+        print(f"[profil] question non enregistrée pour l'utilisateur {user_id} : {err}")
 
 
 # --- Profil qui s'améliore à l'usage (core/profile.py) ---
@@ -112,6 +131,8 @@ FROM articles a
 JOIN raw_articles r ON r.id = a.raw_id
 WHERE a.embedding IS NOT NULL
   AND (a.published_at >= %(since)s OR %(since)s IS NULL)
+  -- même règle que le fil général (/articles) : arXiv seulement sur les 3 derniers jours
+  AND (r.source <> 'arxiv' OR a.published_at >= NOW() - INTERVAL '3 days')
   AND NOT EXISTS (SELECT 1 FROM user_signals s          -- les articles 👎 sortent du fil
                   WHERE s.user_id = %(user_id)s AND s.article_id = a.id AND s.kind = 'dislike')
 ORDER BY a.embedding <=> CAST(%(profile)s AS vector)

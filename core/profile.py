@@ -112,6 +112,12 @@ def compute_profile(conn, user_id):
             clicked.add(row["article_id"])
         terms.append((WEIGHTS[row["kind"]], unit(to_array(row["v"]))))
 
+    return combine(terms)
+
+
+def combine(terms):
+    """Moyenne pondérée de [(poids, vecteur)], ramenée à une longueur 1. None si la liste est vide.
+    Un poids négatif (👎) éloigne le résultat de son vecteur."""
     if not terms:
         return None
     total = sum(abs(w) for w, _ in terms)

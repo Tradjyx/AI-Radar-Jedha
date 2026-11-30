@@ -556,7 +556,11 @@ with right:
     if question:
         with st.spinner("Le radar cherche dans ses articles…"):
             try:
-                st.session_state.setdefault("chat", []).insert(0, (question, ask_radar(question)))
+                reply = ask_radar(question, user["id"])
+                st.session_state.setdefault("chat", []).insert(0, (question, reply))
+                if reply["sources"]:  # la question a été ajoutée au profil : le fil se recalcule
+                    st.session_state.profile_version = st.session_state.get("profile_version", 0) + 1
+                    st.rerun()  # le fil est déjà affiché à gauche : on relance pour le retrier
             except ApiError as err:
                 st.error(str(err))
     # Chaque question est indépendante ; l'historique ne vit que le temps de la session
