@@ -17,6 +17,7 @@ import os
 import re
 
 from core.db import get_connection
+from core.profile import refresh_profile
 
 USERNAME_RE = re.compile(r"^[a-z0-9_.-]{3,30}$")
 MIN_PASSWORD = 8
@@ -131,7 +132,9 @@ def save_interests(user_id, interests, valid_themes, conn=None):
 
 
 def _save_interests(conn, user_id, chosen):
-    return conn.execute(
+    user = conn.execute(
         f"UPDATE users SET interests = %s WHERE id = %s RETURNING {USER_COLUMNS}",
         (chosen, user_id),
     ).fetchone()
+    refresh_profile(conn, user_id)  # les intérêts sont le point de départ du profil
+    return user
