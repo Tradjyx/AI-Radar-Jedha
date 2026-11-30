@@ -13,11 +13,13 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/, processing/
 
-from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
-                      save_interests)
+from app.auth import (MIN_PASSWORD, SESSION_DAYS, AuthError, authenticate,  # noqa: E402
+                      create_session, create_user, end_session, save_interests,
+                      user_from_session)
 from app.data import (ApiError, ask_radar, click_url, filter_articles,  # noqa: E402
                       load_articles, load_for_you, load_stats, load_votes, send_vote)
 from processing.themes import OTHER, THEMES  # noqa: E402
@@ -333,6 +335,53 @@ def header(user=None):
 </div>""", unsafe_allow_html=True)
 
 
+# --- Se souvenir de moi : un cookie garde la session au rafraîchissement --------------------
+# Streamlit oublie st.session_state à chaque rafraîchissement de la page. On garde donc un jeton
+# dans un cookie du navigateur (app/auth.py) : au chargement, on le relit et on retrouve l'utilisateur.
+
+COOKIE = "radar_session"
+
+
+def write_cookie(token):
+    """Pose (token) ou efface (None) le cookie. Streamlit ne sait que lire les cookies
+    (st.context.cookies) : on les écrit avec un petit script, invisible (hauteur 0)."""
+    max_age = SESSION_DAYS * 86400 if token else 0
+    components.html(f"<script>parent.document.cookie = '{COOKIE}={token or ''}; path=/; "
+                    f"max-age={max_age}; SameSite=Strict';</script>", height=0)
+
+
+def log_in(user, remember):
+    st.session_state.user = user
+    if remember:
+        token = create_session(user["id"])
+        st.session_state.session_token = token
+        st.session_state.cookie = token  # posé au prochain affichage (après st.rerun)
+
+
+def log_out():
+    for token in {st.session_state.get("session_token"), st.context.cookies.get(COOKIE)}:
+        end_session(token)  # le jeton ne marche plus, même copié ailleurs
+    st.session_state.clear()
+    st.session_state.cookie = None
+
+
+def restore_session():
+    """Rafraîchissement de la page : on retrouve l'utilisateur grâce au cookie, s'il est valide."""
+    token = st.context.cookies.get(COOKIE)
+    try:
+        user = user_from_session(token)
+    except Exception:  # noqa: BLE001  (base injoignable : on redemande simplement la connexion)
+        user = None
+    if user:
+        st.session_state.user, st.session_state.session_token = user, token
+
+
+if "cookie" in st.session_state:
+    write_cookie(st.session_state.pop("cookie"))
+elif "user" not in st.session_state:
+    restore_session()
+
+
 # --- Connexion : tant que personne n'est connecté, on n'affiche que cet écran ---------------
 
 def login_screen():
@@ -346,9 +395,11 @@ def login_screen():
         with login_tab, st.form("login"):
             username = st.text_input("Pseudo", autocomplete="username")
             password = st.text_input("Mot de passe", type="password", autocomplete="current-password")
+            remember = st.checkbox("Se souvenir de moi", value=True,
+                                   help=f"Reste connecté {SESSION_DAYS} jours sur ce navigateur")
             if st.form_submit_button("Se connecter", type="primary", use_container_width=True):
                 try:
-                    st.session_state.user = authenticate(username, password)
+                    log_in(authenticate(username, password), remember)
                     st.rerun()
                 except AuthError as err:
                     st.error(str(err))
@@ -362,7 +413,7 @@ def login_screen():
                                     autocomplete="new-password")
             if st.form_submit_button("Créer mon compte", type="primary", use_container_width=True):
                 try:
-                    st.session_state.user = create_user(username, password, confirm)
+                    log_in(create_user(username, password, confirm), remember=True)
                     st.rerun()
                 except AuthError as err:
                     st.error(str(err))
@@ -439,7 +490,7 @@ if edit_col.button("Mes centres d'intérêt", use_container_width=True):
     st.session_state.editing_interests = True
     st.rerun()
 if logout_col.button("Se déconnecter", use_container_width=True):
-    st.session_state.clear()
+    log_out()
     st.rerun()
 
 query = st.text_input("Recherche", placeholder="⌕  Rechercher un article, un modèle, un sujet…",
