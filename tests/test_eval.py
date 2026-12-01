@@ -2,6 +2,7 @@
 ni réseau, ni Neon, ni modèle d'embeddings.
 Lancement : python -m pytest tests/test_eval.py
 """
+import argparse
 import json
 from pathlib import Path
 
@@ -18,6 +19,12 @@ IN_TOPIC = {"id": "q01", "type": "dans_le_sujet", "expected_ids": [7, 9]}
 OFF_TOPIC = {"id": "q09", "type": "hors_sujet", "expected_ids": []}
 EDGE = {"id": "q10", "type": "limite", "expected_ids": []}
 REFERENCE_DATE = "2026-11-25T00:00:00+00:00"
+# « la semaine dernière » : le chat doit repérer (7, 14) ; un article attendu, le 9
+LAST_WEEK = {"id": "q51", "type": "periode", "expected_period": [7, 14], "expected_ids": [9]}
+# Sujet absent de la fenêtre : aucune source attendue
+EMPTY_WEEK = {"id": "q57", "type": "periode", "expected_period": [7, 14], "expected_ids": []}
+# « depuis 3 jours » qui ne demande pas de période : le chat ne doit rien repérer
+NO_PERIOD = {"id": "q61", "type": "periode", "expected_period": None, "expected_ids": [9]}
 
 
 # --- eval/retrieval.py -----------------------------------------------------------------------
@@ -42,6 +49,24 @@ def test_off_topic_is_blocked_only_without_sources():
 
 def test_edge_question_counts_its_sources():
     assert retrieval_scores(EDGE, [3, 4]) == {"n_sources": 2}
+
+
+def test_period_detected_compares_with_the_expected_period():
+    assert retrieval_scores(LAST_WEEK, [9], (7, 14))["period_detected"] is True
+    assert retrieval_scores(LAST_WEEK, [9], (0, 7))["period_detected"] is False
+    assert retrieval_scores(LAST_WEEK, [9], None)["period_detected"] is False  # tournure ratée
+    assert retrieval_scores(NO_PERIOD, [9], None)["period_detected"] is True
+    assert retrieval_scores(NO_PERIOD, [9], (0, 3))["period_detected"] is False  # faux positif
+
+
+def test_period_question_found_when_an_expected_article_is_in_the_sources():
+    assert retrieval_scores(LAST_WEEK, [3, 9], (7, 14)) == {"period_detected": True, "period_found": True}
+    assert retrieval_scores(LAST_WEEK, [3], (7, 14))["period_found"] is False
+
+
+def test_period_question_without_expected_articles_is_blocked_only_without_sources():
+    assert retrieval_scores(EMPTY_WEEK, [], (7, 14)) == {"period_detected": True, "period_blocked": True}
+    assert retrieval_scores(EMPTY_WEEK, [3], (7, 14))["period_blocked"] is False
 
 
 # --- eval/answer.py --------------------------------------------------------------------------
@@ -76,16 +101,22 @@ def test_off_topic_needs_the_fixed_answer():
 
 def test_golden_dataset_is_consistent():
     dataset = json.loads(DATASET.read_text())
+    assert dataset["version"] == 2 and dataset["reference_date"].startswith("2026-11-25")
     ids = set()
     for question in dataset["questions"]:
         ids.add(question["id"])
-        assert question["type"] in ("dans_le_sujet", "hors_sujet", "limite")
-        # Dans le sujet : au moins un article attendu ; sinon, aucun
-        assert bool(question["expected_ids"]) == (question["type"] == "dans_le_sujet")
+        assert question["type"] in ("dans_le_sujet", "hors_sujet", "limite", "periode")
+        assert question["search_en"]  # traduction figée, utilisée par --retrieval-only
+        # Dans le sujet : au moins un article attendu ; hors sujet et limite : aucun
+        if question["type"] != "periode":
+            assert bool(question["expected_ids"]) == (question["type"] == "dans_le_sujet")
+        # Période attendue : [plus_récent, plus_ancien] en jours, comme find_period, ou null
+        else:
+            assert question["expected_period"] is None or len(question["expected_period"]) == 2
         # Coupure du corpus : aucun article attendu après max_article_id
         for article_id in question["expected_ids"]:
             assert article_id <= dataset["max_article_id"]
-    assert len(dataset["questions"]) == len(ids) == 50
+    assert len(dataset["questions"]) == len(ids) == 62
 
 
 # --- eval/run.py -----------------------------------------------------------------------------
@@ -96,6 +127,52 @@ def test_tracking_uri_uses_the_direct_host_and_the_mlflow_schema():
     assert run.tracking_uri(url) == (
         "postgresql+psycopg://user:pw@ep-cool-1.eu-central-1.aws.neon.tech/neondb"
         "?sslmode=require&options=-csearch_path%3Dmlflow")
+
+
+def test_retrieval_only_searches_with_the_frozen_translation(monkeypatch):
+    run = pytest.importorskip("eval.run")
+    asked = {}
+
+    def retrieve(question, limit, min_similarity, days, min_days, max_id, now):
+        asked.update(question=question, days=days, min_days=min_days, max_id=max_id, now=now)
+        return [{"id": 3}, {"id": 9}]
+
+    def no_translation(question):
+        raise AssertionError("la recherche seule ne doit pas traduire (appel payant)")
+
+    monkeypatch.setattr(run, "retrieve_articles", retrieve)
+    monkeypatch.setattr(ra, "to_english", no_translation)
+    monkeypatch.setattr(run.translate, "to_english", no_translation)
+    question = {**LAST_WEEK, "question": "Mémoire d'agent la semaine dernière ?", "search_en": "Agent memory?"}
+    args = argparse.Namespace(limit=8, min_similarity=0.45, retrieval_only=True)
+    row = run.evaluate(question, args, 1993, REFERENCE_DATE)
+    # la traduction figée, la période repérée dans la question, la coupure et la date du jeu
+    assert asked == {"question": "Agent memory?", "days": 14, "min_days": 7, "max_id": 1993,
+                     "now": REFERENCE_DATE}
+    assert row["found_ids"] == [3, 9] and row["period_found"] is True and row["cost"] == 0.0
+
+
+def test_full_run_found_ids_are_the_sources_given_to_the_llm(monkeypatch):
+    run = pytest.importorskip("eval.run")
+    asked = {}
+
+    def fake_answer(question, limit, min_similarity, max_id, now):
+        asked.update(max_id=max_id, now=now)
+        return {"answer": "Réponse [2].", "cost": 0.0001, "sources": [{"n": 2, "id": 9}],
+                "other_sources": [{"n": 1, "id": 3}, {"n": 3, "id": 4}]}
+
+    def no_search(*args, **kwargs):
+        raise AssertionError("le run complet ne doit pas refaire une recherche à part")
+
+    monkeypatch.setattr(run.chat, "answer", fake_answer)
+    monkeypatch.setattr(run, "retrieve_articles", no_search)
+    question = {**IN_TOPIC, "question": "Mémoire d'agent ?", "search_en": "Agent memory?"}
+    args = argparse.Namespace(limit=8, min_similarity=0.45, retrieval_only=False)
+    row = run.evaluate(question, args, 1993, REFERENCE_DATE)
+    assert asked == {"max_id": 1993, "now": REFERENCE_DATE}
+    # trouvées = citées et non citées, dans l'ordre de la recherche (n) ; citées = sources
+    assert row["found_ids"] == [3, 9, 4] and row["cited_ids"] == [9]
+    assert row["rank"] == 2 and row["expected_cited"] is True and row["citations_valid"] is True
 
 
 # --- Réglages passés au chat (rag/) ----------------------------------------------------------

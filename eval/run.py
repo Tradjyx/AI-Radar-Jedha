@@ -1,5 +1,7 @@
 """Évaluation hors ligne : les questions de golden_dataset.json passent par le vrai code du chat,
 puis le run va dans MLflow (réglages et moyennes dans Neon, tableau dans data/mlflow/artifacts/).
+Les périodes (« la semaine dernière »…) se comptent depuis la reference_date du jeu, pas depuis
+aujourd'hui ; la recherche seule utilise la traduction figée de chaque question (search_en).
     python -m eval.run [--retrieval-only] [--limit 8] [--min-similarity 0.45] [--run-name nom]
     python -m eval.run --ui            # comparer les runs : http://localhost:8920
 """
@@ -19,6 +21,8 @@ from eval.answer import answer_checks
 from eval.retrieval import retrieval_scores
 from processing.embed import MODEL_NAME
 from rag import answer as chat
+from rag import translate
+from rag.period import find_period
 from rag.retrieval import retrieve_articles
 
 DATASET = Path(__file__).with_name("golden_dataset.json")
@@ -29,7 +33,9 @@ UI_PORT = 8920
 METRICS = {"hit_rate": "found", "mrr": "reciprocal_rank", "blocked_rate": "blocked",
            "limite_sources": "n_sources", "expected_cited_rate": "expected_cited",
            "valid_citations_rate": "citations_valid", "short_rate": "short_enough",
-           "no_source_rate": "no_source", "mean_seconds": "seconds"}
+           "no_source_rate": "no_source", "mean_seconds": "seconds",
+           "period_detected_rate": "period_detected", "period_hit_rate": "period_found",
+           "period_blocked_rate": "period_blocked"}
 
 
 def tracking_uri(database_url):
@@ -43,36 +49,47 @@ def tracking_uri(database_url):
     return uri + separator + "options=-csearch_path%3Dmlflow"
 
 
-def evaluate(question, args, max_id):
+def ids_of(articles):
+    """Les ids des articles, dans l'ordre."""
+    ids = []
+    for article in articles:
+        ids.append(article["id"])
+    return ids
+
+
+def evaluate(question, args, max_id, now):
     """Fait passer une question par le chat et renvoie sa ligne du tableau."""
     row = {"id": question["id"], "type": question["type"], "question": question["question"],
            "expected_ids": question["expected_ids"], "cost": 0.0}
 
-    # Recherche : toutes les sources trouvées, dans l'ordre (gratuit)
-    articles = retrieve_articles(question["question"], limit=args.limit,
-                                 min_similarity=args.min_similarity, max_id=max_id)
-    found_ids = []
-    for article in articles:
-        found_ids.append(article["id"])
-    row["found_ids"] = found_ids
-    row.update(retrieval_scores(question, found_ids))
+    # Période repérée dans la question, comme le fait le chat (gratuit)
+    period = find_period(question["question"])
+    row["period"] = period
+
+    # Recherche seule : la traduction figée du jeu, donc gratuit et identique d'un run à l'autre
     if args.retrieval_only:
+        min_days, days = period or (None, None)
+        articles = retrieve_articles(question["search_en"], limit=args.limit,
+                                     min_similarity=args.min_similarity, days=days,
+                                     min_days=min_days, max_id=max_id, now=now)
+        row["found_ids"] = ids_of(articles)
+        row.update(retrieval_scores(question, row["found_ids"], period))
         return row
 
-    # Réponse : le vrai chat, chronométré. answer() refait la même recherche, puis appelle Qwen
+    # Run complet : le vrai chat (traduction en direct, recherche, Qwen), chronométré
     start = time.perf_counter()
     result = chat.answer(question["question"], limit=args.limit,
-                         min_similarity=args.min_similarity, max_id=max_id)
+                         min_similarity=args.min_similarity, max_id=max_id, now=now)
     row["seconds"] = time.perf_counter() - start
     row["cost"] = result["cost"]
     row["answer"] = result["answer"]
 
-    # Sources citées dans la réponse : leurs ids
-    cited_ids = []
-    for source in result["sources"]:
-        cited_ids.append(source["id"])
-    row["cited_ids"] = cited_ids
-    row.update(answer_checks(question, result["answer"], cited_ids, len(found_ids)))
+    # Sources trouvées = celles données à Qwen, citées ou non, dans l'ordre de la recherche (n)
+    sources = sorted(result["sources"] + result["other_sources"], key=lambda source: source["n"])
+    row["found_ids"] = ids_of(sources)
+    row["cited_ids"] = ids_of(result["sources"])
+    row.update(retrieval_scores(question, row["found_ids"], period))
+    row.update(answer_checks(question, result["answer"], row["cited_ids"], len(sources)))
     return row
 
 
@@ -100,12 +117,13 @@ def main():
 
     # Jeu de questions et nombre de questions par type
     dataset = json.loads(DATASET.read_text())
-    print(pd.DataFrame(dataset["questions"])["type"].value_counts().to_dict())
+    questions = pd.DataFrame(dataset["questions"])
+    print(questions["type"].value_counts().to_dict())
 
-    # Chaque question passe par le chat, sur le corpus coupé à max_article_id
+    # Chaque question passe par le chat, sur le corpus coupé à max_article_id, à la date du jeu
     rows = []
     for question in dataset["questions"]:
-        row = evaluate(question, args, dataset["max_article_id"])
+        row = evaluate(question, args, dataset["max_article_id"], dataset["reference_date"])
         print(row["id"], row["found_ids"])
         rows.append(row)
 
@@ -116,15 +134,23 @@ def main():
         if column in table:
             metrics[name] = table[column].astype(float).mean()
 
-    # Enregistrement du run : réglages, moyennes, tableau question par question
+    # Enregistrement du run : réglages, moyennes, tableau question par question.
+    # L'empreinte de la consigne de traduction signale quand les search_en du jeu sont à refaire
     params = {"limit": args.limit, "min_similarity": args.min_similarity,
               "embedding_model": MODEL_NAME, "chat_model": chat.MODEL,
               "prompt_sha256": hashlib.sha256(chat.PROMPT.encode()).hexdigest(),
+              "translation_prompt_sha256": hashlib.sha256(translate.PROMPT.encode()).hexdigest(),
               "dataset_version": dataset["version"], "max_article_id": dataset["max_article_id"],
+              "reference_date": dataset["reference_date"],
               "n_questions": len(dataset["questions"]), "retrieval_only": args.retrieval_only}
     with mlflow.start_run(run_name=args.run_name):
         mlflow.log_params(params)
         mlflow.log_metrics(metrics)
+        # Le jeu de questions : un dataset dans les entrées du run, et le fichier joint au run
+        golden = mlflow.data.from_pandas(questions, name=f"golden-v{dataset['version']}",
+                                         source="eval/golden_dataset.json")
+        mlflow.log_input(golden, context="evaluation")
+        mlflow.log_artifact(str(DATASET))
         mlflow.log_table(table, "questions.json")
     print(pd.Series(metrics).round(4).to_string())
 
