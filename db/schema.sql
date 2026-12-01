@@ -49,6 +49,16 @@ CREATE TABLE IF NOT EXISTS users (
   last_login_at     TIMESTAMPTZ
 );
 
+-- Sessions « Se souvenir de moi » : le navigateur garde un jeton dans un cookie, la base ne garde
+-- que son empreinte SHA-256 (un vol de la base ne donne pas de jeton utilisable). Expire après
+-- 30 jours ; « Se déconnecter » supprime la ligne (voir app/auth.py).
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
 -- Journal des collectes : une ligne par appel à insert_raw_articles (voir log_run dans core/db.py).
 -- Dit quand et quoi (source, reçus, nouveaux, doublons, rejetés), pas qui ni comment.
 CREATE TABLE IF NOT EXISTS ingestion_runs (
@@ -60,3 +70,21 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
   rejected    INTEGER NOT NULL,
   run_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Signaux d'usage qui font évoluer users.profile_embedding (voir core/profile.py) :
+--   click   : l'utilisateur a ouvert l'article (signal positif faible) ;
+--   like    : 👍 sur la carte (signal positif fort) ;
+--   dislike : 👎 sur la carte (signal négatif fort, l'article sort du fil « Pour vous ») ;
+--   chat    : question posée au chat ; pas d'article, on garde le vecteur de la question.
+-- Un seul vote (like ou dislike) par utilisateur et par article : le dernier remplace l'ancien.
+CREATE TABLE IF NOT EXISTS user_signals (
+  id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  article_id  BIGINT REFERENCES articles(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('click', 'like', 'dislike', 'chat')),
+  question    TEXT,
+  embedding   vector(384),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((kind = 'chat') = (article_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS user_signals_user_idx ON user_signals (user_id, created_at DESC);

@@ -136,11 +136,12 @@ def test_max_id_reaches_the_sql(monkeypatch):
 def test_answer_passes_its_settings_to_the_search(monkeypatch):
     asked = []
 
-    def retrieve(question, limit, min_similarity, max_id):
+    def retrieve(question, limit, min_similarity, max_id, **period):
         asked.append((limit, min_similarity, max_id))
         return []
 
     monkeypatch.setattr(ra, "retrieve_articles", retrieve)
+    monkeypatch.setattr(ra, "to_english", lambda question: (question, 0.0))  # pas d'appel LLM
     ra.answer("Mémoire d'agent ?")
     ra.answer("Mémoire d'agent ?", limit=5, min_similarity=0.5, max_id=1993)
     assert asked == [(ra.LIMIT, ra.MIN_SIMILARITY, None), (5, 0.5, 1993)]

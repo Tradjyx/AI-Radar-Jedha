@@ -11,13 +11,17 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # imports core/, processing/
 
-from app.auth import (MIN_PASSWORD, AuthError, authenticate, create_user,  # noqa: E402
-                      save_interests)
-from app.data import ApiError, ask_radar, filter_articles, load_articles, load_stats  # noqa: E402
+from app.auth import (MIN_PASSWORD, SESSION_DAYS, AuthError, authenticate,  # noqa: E402
+                      create_session, create_user, end_session, save_interests,
+                      user_from_session)
+from app.data import (ApiError, ask_radar, click_url, filter_articles,  # noqa: E402
+                      load_articles, load_for_you, load_stats, load_votes, send_vote)
 from processing.themes import OTHER, THEMES  # noqa: E402
 
 st.set_page_config(page_title="AI Radar", page_icon="📡", layout="wide")
@@ -186,6 +190,7 @@ a.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a.card:hover h3 { color: var(--accent2); }
 .card p { color: var(--body); font-size: .93rem; line-height: 1.6; margin: 0 0 12px; }
 .card .cta { font-family: var(--mono); font-size: .8rem; color: var(--accent2); }
+.card .match { margin-left: auto; color: var(--accent2); }
 a.card:hover .cta { text-shadow: var(--glow); }
 
 /* chiffres de collecte */
@@ -214,6 +219,31 @@ def cached_articles(days):
 @st.cache_data(ttl=600)
 def cached_stats():
     return load_stats()
+
+
+# version : change à chaque 👍 / 👎, ce qui force le rechargement du fil et des votes
+@st.cache_data(ttl=600, show_spinner="Calcul de votre fil…")
+def cached_for_you(user_id, days, version):
+    return load_for_you(user_id, days)
+
+
+@st.cache_data(ttl=600)
+def cached_votes(user_id, version):
+    return load_votes(user_id)
+
+
+def on_vote(user_id, article_id, vote):
+    """Clic sur 👍 / 👎 (exécuté avant le rechargement de la page)."""
+    try:
+        current = send_vote(user_id, article_id, vote)
+    except ApiError as err:
+        st.session_state.vote_message = ("error", str(err))
+        return
+    st.session_state.profile_version = st.session_state.get("profile_version", 0) + 1
+    st.session_state.vote_message = ("ok", {
+        "like": "👍 Noté : plus d'articles comme celui-ci. Votre profil est mis à jour.",
+        "dislike": "👎 Noté : cet article sort de votre fil. Votre profil est mis à jour.",
+    }.get(current, "Vote retiré. Votre profil est mis à jour."))
 
 
 def from_api(load, *args):
@@ -245,31 +275,37 @@ def source_label(row):
     return label
 
 
-def card(n, row, colors):
-    """Carte d'article. Toute la carte est un lien vers la source (nouvel onglet)."""
+def card(n, row, colors, user_id):
+    """Carte d'article. Toute la carte est un lien vers la source (nouvel onglet), qui passe
+    par l'API pour noter le clic. Dans « Pour vous », affiche la proximité avec le profil."""
     e = html.escape
     theme = row["theme"] or OTHER
     summary = row["summary"] or row["abstract"]
     tag, attrs, cta = "div", "", ""
+    score = row.get("score")
+    match = "" if score is None or pd.isna(score) else (
+        f'<span class="match" title="Proximité avec votre profil">◎ {round(score * 100)} % pour vous</span>')
     if row["url"]:
         tag, cta = "a", '<span class="cta">Lire la source →</span>'
-        attrs = f' href="{e(row["url"])}" target="_blank" rel="noopener noreferrer"'
+        attrs = f' href="{e(click_url(row["id"], user_id))}" target="_blank" rel="noopener noreferrer"'
     return f"""
 <{tag} class="card"{attrs} style="--c:{colors.get(theme, OTHER_COLOR)}">
   <div class="meta"><span class="num">[{n:02d}]</span><span class="theme">{e(theme)}</span>
-    <span>{e(source_label(row))}</span><span>· {fr_date(row["published_at"])}</span></div>
+    <span>{e(source_label(row))}</span><span>· {fr_date(row["published_at"])}</span>{match}</div>
   <h3>{e(row["title"])}</h3>
   <p>{e(short_text(summary))}</p>
   {cta}
 </{tag}>"""
 
 
-def source_card(s):
-    """Source citée (fiche, sinon début de l'abstract). Le <div> évite que Markdown la mette dans un <p> qui la coupe."""
+def source_card(s, numbered=True):
+    """Source (fiche, sinon début de l'abstract). Le <div> évite que Markdown la mette dans un <p> qui la coupe.
+    numbered=False pour les articles non cités : leur numéro n'apparaît pas dans la réponse."""
     e = html.escape
     date = fr_date(datetime.fromisoformat(s["published_at"])) if s["published_at"] else ""
+    num = f'<span class="num">[{s["n"]}]</span>' if numbered else ""
     return (f'<div><a class="card" href="{e(s["url"] or "")}" target="_blank" rel="noopener noreferrer" '
-            f'style="--c:var(--accent)"><div class="meta"><span class="num">[{s["n"]}]</span>'
+            f'style="--c:var(--accent)"><div class="meta">{num}'
             f'<span>{date}</span></div><h3>{e(s["title"])}</h3>'
             f'<p>{e(short_text(s["summary"] or s["abstract"], 160))}</p></a></div>')
 
@@ -301,6 +337,53 @@ def header(user=None):
 </div>""", unsafe_allow_html=True)
 
 
+# --- Se souvenir de moi : un cookie garde la session au rafraîchissement --------------------
+# Streamlit oublie st.session_state à chaque rafraîchissement de la page. On garde donc un jeton
+# dans un cookie du navigateur (app/auth.py) : au chargement, on le relit et on retrouve l'utilisateur.
+
+COOKIE = "radar_session"
+
+
+def write_cookie(token):
+    """Pose (token) ou efface (None) le cookie. Streamlit ne sait que lire les cookies
+    (st.context.cookies) : on les écrit avec un petit script, invisible (hauteur 0)."""
+    max_age = SESSION_DAYS * 86400 if token else 0
+    components.html(f"<script>parent.document.cookie = '{COOKIE}={token or ''}; path=/; "
+                    f"max-age={max_age}; SameSite=Strict';</script>", height=0)
+
+
+def log_in(user, remember):
+    st.session_state.user = user
+    if remember:
+        token = create_session(user["id"])
+        st.session_state.session_token = token
+        st.session_state.cookie = token  # posé au prochain affichage (après st.rerun)
+
+
+def log_out():
+    for token in {st.session_state.get("session_token"), st.context.cookies.get(COOKIE)}:
+        end_session(token)  # le jeton ne marche plus, même copié ailleurs
+    st.session_state.clear()
+    st.session_state.cookie = None
+
+
+def restore_session():
+    """Rafraîchissement de la page : on retrouve l'utilisateur grâce au cookie, s'il est valide."""
+    token = st.context.cookies.get(COOKIE)
+    try:
+        user = user_from_session(token)
+    except Exception:  # noqa: BLE001  (base injoignable : on redemande simplement la connexion)
+        user = None
+    if user:
+        st.session_state.user, st.session_state.session_token = user, token
+
+
+if "cookie" in st.session_state:
+    write_cookie(st.session_state.pop("cookie"))
+elif "user" not in st.session_state:
+    restore_session()
+
+
 # --- Connexion : tant que personne n'est connecté, on n'affiche que cet écran ---------------
 
 def login_screen():
@@ -314,9 +397,11 @@ def login_screen():
         with login_tab, st.form("login"):
             username = st.text_input("Pseudo", autocomplete="username")
             password = st.text_input("Mot de passe", type="password", autocomplete="current-password")
+            remember = st.checkbox("Se souvenir de moi", value=True,
+                                   help=f"Reste connecté {SESSION_DAYS} jours sur ce navigateur")
             if st.form_submit_button("Se connecter", type="primary", use_container_width=True):
                 try:
-                    st.session_state.user = authenticate(username, password)
+                    log_in(authenticate(username, password), remember)
                     st.rerun()
                 except AuthError as err:
                     st.error(str(err))
@@ -330,7 +415,7 @@ def login_screen():
                                     autocomplete="new-password")
             if st.form_submit_button("Créer mon compte", type="primary", use_container_width=True):
                 try:
-                    st.session_state.user = create_user(username, password, confirm)
+                    log_in(create_user(username, password, confirm), remember=True)
                     st.rerun()
                 except AuthError as err:
                     st.error(str(err))
@@ -407,7 +492,7 @@ if edit_col.button("Mes centres d'intérêt", use_container_width=True):
     st.session_state.editing_interests = True
     st.rerun()
 if logout_col.button("Se déconnecter", use_container_width=True):
-    st.session_state.clear()
+    log_out()
     st.rerun()
 
 query = st.text_input("Recherche", placeholder="⌕  Rechercher un article, un modèle, un sujet…",
@@ -423,9 +508,12 @@ with left:
                                 label_visibility="collapsed") or "Pour vous"
     st.markdown('<div class="label">Période</div>', unsafe_allow_html=True)
     period = st.selectbox("Période", list(PERIODS), index=0, label_visibility="collapsed")
-    articles = from_api(cached_articles, PERIODS[period])
-    if mode == "Pour vous":  # seulement les thèmes choisis par l'utilisateur
-        articles = articles[articles["theme"].isin(interests)]
+    version = st.session_state.get("profile_version", 0)
+    if mode == "Pour vous":  # trié par proximité avec le profil (intérêts + 👍 / 👎 + clics)
+        articles = from_api(cached_for_you, user["id"], PERIODS[period], version)
+    else:
+        articles = from_api(cached_articles, PERIODS[period])
+    votes = from_api(cached_votes, user["id"], version)
 
     # Filtre par source, avant les thèmes : les compteurs de thèmes suivent la source choisie
     by_source = articles["source"].value_counts()
@@ -449,7 +537,7 @@ with left:
     st.markdown('<div class="label">Collecte · 7 jours</div>', unsafe_allow_html=True)
     st.markdown(f"""
 <div class="stats">
-  <div><b>{stats["collected_week"]}</b><span>articles collectés</span></div>
+  <div><b>{stats["collected_week"]}</b><span>articles ajoutés</span></div>
   <div><b>{stats["sources"]}</b><span>sources suivies</span></div>
   <div><b class="hot">{stats["total"]}</b><span>articles en base</span></div>
   <div><b>{len(THEMES)}</b><span>thèmes suivis</span></div>
@@ -471,6 +559,8 @@ with center:
     base = "Pour vous" if mode == "Pour vous" else "Tout le radar"
     title = base + (f" <span>/ {html.escape(theme)}</span>" if theme else "")
     search = f" · recherche « {html.escape(query)} »" if query.strip() else ""
+    if mode == "Pour vous":
+        search += " · triés selon votre profil"
     st.markdown(f'<div class="feed-title">{title}</div>'
                 f'<div class="feed-sub"><b>{len(feed)}</b> articles · {period.lower()}{search}</div>',
                 unsafe_allow_html=True)
@@ -482,8 +572,24 @@ with center:
     if feed.empty:
         st.info("Aucun article ne correspond. Essayez une autre période, un autre thème, "
                 "ou « Tout le radar ».")
+    kind, text = st.session_state.pop("vote_message", (None, None))
+    if kind == "ok":
+        st.toast(text)
+    elif kind == "error":
+        st.error(text)
+
     for n, (_, row) in enumerate(feed.head(st.session_state.shown).iterrows(), start=1):
-        st.markdown(card(n, row, colors), unsafe_allow_html=True)
+        st.markdown(card(n, row, colors, user["id"]), unsafe_allow_html=True)
+        vote = votes.get(int(row["id"]))
+        like_col, dislike_col, _ = st.columns([1, 1, 6])
+        like_col.button("👍", key=f"like_{row['id']}", on_click=on_vote,
+                        args=(user["id"], int(row["id"]), "like"), use_container_width=True,
+                        type="primary" if vote == "like" else "secondary",
+                        help="Plus d'articles comme celui-ci (recliquer pour annuler)")
+        dislike_col.button("👎", key=f"dislike_{row['id']}", on_click=on_vote,
+                           args=(user["id"], int(row["id"]), "dislike"), use_container_width=True,
+                           type="primary" if vote == "dislike" else "secondary",
+                           help="Moins d'articles comme celui-ci (recliquer pour annuler)")
     if len(feed) > st.session_state.shown:
         if st.button(f"Afficher plus  ·  {len(feed) - st.session_state.shown} restants",
                      use_container_width=True):
@@ -503,7 +609,11 @@ with right:
     if question:
         with st.spinner("Le radar cherche dans ses articles…"):
             try:
-                st.session_state.setdefault("chat", []).insert(0, (question, ask_radar(question)))
+                reply = ask_radar(question, user["id"])
+                st.session_state.setdefault("chat", []).insert(0, (question, reply))
+                if reply["sources"]:  # la question a été ajoutée au profil : le fil se recalcule
+                    st.session_state.profile_version = st.session_state.get("profile_version", 0) + 1
+                    st.rerun()  # le fil est déjà affiché à gauche : on relance pour le retrier
             except ApiError as err:
                 st.error(str(err))
     # Chaque question est indépendante ; l'historique ne vit que le temps de la session
@@ -512,3 +622,7 @@ with right:
                     unsafe_allow_html=True)  # en HTML : la question s'affiche telle quelle
         st.markdown(reply["answer"].replace("$", r"\$"))  # $ : sinon Streamlit l'affiche en formule
         st.markdown("".join(source_card(s) for s in reply["sources"]), unsafe_allow_html=True)
+        others = reply.get("other_sources", [])  # trouvés par la recherche mais pas cités par la réponse
+        if others:
+            with st.expander(f"Autres articles trouvés ({len(others)})"):
+                st.markdown("".join(source_card(s, numbered=False) for s in others), unsafe_allow_html=True)

@@ -267,9 +267,21 @@ def test_selection_issues():
     assert clean.selection_issues("huggingface", "2611.00002", 50, hf_ids) == []
     assert clean.selection_issues("huggingface", "2611.00002", 49, hf_ids) == [votes]
     assert clean.selection_issues("huggingface", "2611.00002", None, hf_ids) == [votes]
-    assert clean.selection_issues("arxiv", "2611.29897", None, hf_ids) == [clean.DUPLICATE_REASON]
-    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids) == []
+    venue = "Accepted at NeurIPS 2026"
+    assert clean.selection_issues("arxiv", "2611.29897", None, hf_ids, venue) == [clean.DUPLICATE_REASON]
+    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids, venue) == []
     assert clean.selection_issues("hackernews", "2611.29897", None, hf_ids) == []
+
+
+def test_arxiv_signal():
+    hf_ids, no_signal = set(), [clean.NO_SIGNAL_REASON]
+    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids) == no_signal
+    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids, "12 pages, 4 figures",
+                                  "We propose a method.") == no_signal
+    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids, "EMNLP 2026 Findings") == []
+    assert clean.selection_issues("arxiv", "2611.00001", None, hf_ids, None,
+                                  "Code: https://github.com/org/repo") == []
+    assert not clean.arxiv_has_signal("Oracle-based approach", "")  # « acl » dans un mot : ignoré
 
 
 # --- Nettoyage : process() sur une fausse base -----------------------------------------------
@@ -329,7 +341,9 @@ class FakeDb:
         elif sql.startswith("SELECT a.id, a.title"):
             rows = [{"id": a_id, "title": by_id[raw_id]["payload"]["title"],
                      "source": by_id[raw_id]["source"], "external_id": by_id[raw_id]["external_id"],
-                     "upvotes": by_id[raw_id]["payload"].get("upvotes")}
+                     "upvotes": by_id[raw_id]["payload"].get("upvotes"),
+                     "comment": by_id[raw_id]["payload"].get("comment"),
+                     "content": by_id[raw_id]["payload"].get("content")}
                     for a_id, raw_id in self.articles.items()]
         elif sql.startswith("DELETE FROM articles"):
             self.deleted.extend(params[0])
@@ -344,10 +358,13 @@ class FakeDb:
         return FakeCursor(self)
 
 
+VENUE = "Accepted at NeurIPS 2026"  # signal de qualité arXiv (arxiv_has_signal)
+
+
 def mixed_db():
     return FakeDb([
-        raw(1, "arxiv", "2611.00001"),                                  # arXiv seul : gardé
-        raw(2, "arxiv", "2611.29897"),                                  # aussi sur HF : écarté
+        raw(1, "arxiv", "2611.00001", comment=VENUE),                   # arXiv seul : gardé
+        raw(2, "arxiv", "2611.29897", comment=VENUE),                   # aussi sur HF : écarté
         raw(3, "huggingface", "2611.29897", upvotes=194),               # gardé
         raw(4, "huggingface", "2611.00002", upvotes=31),                # sous le seuil
         raw(5, "huggingface", "2611.00003", upvotes=80, content="court"),  # refus qualité
@@ -389,12 +406,23 @@ def test_dry_run_writes_and_removes_nothing():
 
 
 def test_other_sources_keep_their_behaviour():
-    db = FakeDb([raw(1, "arxiv", "2611.00001"), raw(2, "arxiv", "2611.00002", content="court")])
+    db = FakeDb([raw(1, "arxiv", "2611.00001", comment=VENUE),
+                 raw(2, "arxiv", "2611.00002", comment=VENUE, content="court")])
     report = clean.process(db)
     expected = clean.clean_article(db.raws[0]["payload"])
     assert db.upserts == [{"raw_id": 1, **{k: expected[k] for k in clean.ARTICLE_COLUMNS}}]
     assert report["rejected"] == [("Paper 2611.00002", ["contenu trop court (<100 caractères)"])]
     assert report["removed"] == [] and db.deleted == []
+
+
+def test_arxiv_without_signal_is_rejected_and_removed():
+    """Un papier arXiv sans conférence ni GitHub n'entre pas, et sort d'articles s'il y était."""
+    db = FakeDb([raw(1, "arxiv", "2611.00001"),
+                 raw(2, "arxiv", "2611.00002", comment=VENUE)], articles=[(300, 1)])
+    report = clean.process(db, reprocess_all=True)
+    assert [w["raw_id"] for w in db.upserts] == [2]
+    assert report["removed"] == [("Paper 2611.00001", [clean.NO_SIGNAL_REASON])]
+    assert db.deleted == [300]
 
 
 def test_raised_threshold_removes_published_papers(monkeypatch):

@@ -23,6 +23,12 @@ ARTICLES = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def no_translation(monkeypatch):
+    """Dans ces tests, la traduction de la question est désactivée (pas d'appel LLM en plus)."""
+    monkeypatch.setattr(ra, "to_english", lambda question: (question, 0.0))
+
+
 def fake_llm(reply, calls):
     def ask(model, messages, max_tokens):
         calls.append(messages)
@@ -34,24 +40,27 @@ def fake_llm(reply, calls):
 
 def test_no_article_means_fixed_answer_without_llm(monkeypatch):
     calls = []
-    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, max_id: [])
+    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, **filters: [])
     monkeypatch.setattr(ra.llm, "ask", fake_llm("ne doit pas servir", calls))
     assert ra.answer("Qui a gagné la Coupe du monde 2022 ?") == \
-        {"answer": ra.NO_SOURCE, "sources": [], "cost": 0.0}
+        {"answer": ra.NO_SOURCE, "sources": [], "other_sources": [], "cost": 0.0}
     assert calls == []
 
 
 def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
     calls, asked = [], {}
 
-    def retrieve(question, limit, min_similarity, max_id):
-        asked.update(limit=limit, min_similarity=min_similarity)
+    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None):
+        asked.update(limit=limit, min_similarity=min_similarity, days=days, min_days=min_days,
+                     max_id=max_id)
         return ARTICLES
 
     monkeypatch.setattr(ra, "retrieve_articles", retrieve)
     monkeypatch.setattr(ra.llm, "ask", fake_llm("Leto prédit l'utilité future [2].", calls))
     result = ra.answer("Mémoire d'agent ?")
-    assert asked == {"limit": ra.LIMIT, "min_similarity": ra.MIN_SIMILARITY}
+    # pas de période dans la question ; pas de coupure par id hors de l'évaluation
+    assert asked == {"limit": ra.LIMIT, "min_similarity": ra.MIN_SIMILARITY,
+                     "days": None, "min_days": None, "max_id": None}
     system, user = calls[0]
     assert system == {"role": "system", "content": ra.PROMPT}
     assert "Abstract about agent memory." in user["content"] and "Fiche Leto." not in user["content"]
@@ -59,6 +68,37 @@ def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
     assert result["cost"] == 0.0001
     assert [(s["n"], s["id"], s["summary"], s["similarity"]) for s in result["sources"]] == \
         [(2, 9, None, 0.594)]
+    # l'article trouvé mais pas cité est renvoyé à part, avec son numéro de source
+    assert [(s["n"], s["id"], s["similarity"]) for s in result["other_sources"]] == [(1, 7, 0.696)]
+
+
+def test_period_in_the_question_filters_the_search(monkeypatch):
+    asked = {}
+
+    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None):
+        asked.update(question=question, days=days, min_days=min_days)
+        return []
+
+    monkeypatch.setattr(ra, "retrieve_articles", retrieve)
+    result = ra.answer("Quoi de neuf sur les agents la semaine dernière ?")
+    assert asked == {"question": "Quoi de neuf sur les agents?", "days": 14, "min_days": 7}
+    assert result["answer"] == ra.NO_SOURCE_PERIOD
+
+
+def test_search_uses_the_translation_but_the_llm_gets_the_original_question(monkeypatch):
+    calls, asked = [], {}
+
+    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None):
+        asked["question"] = question
+        return ARTICLES
+
+    monkeypatch.setattr(ra, "retrieve_articles", retrieve)
+    monkeypatch.setattr(ra, "to_english", lambda question: ("Agent memory?", 0.00002))
+    monkeypatch.setattr(ra.llm, "ask", fake_llm("Leto [1].", calls))
+    result = ra.answer("Mémoire d'agent ?")
+    assert asked["question"] == "Agent memory?"
+    assert calls[0][1]["content"].endswith("Question : Mémoire d'agent ?")
+    assert result["cost"] == pytest.approx(0.00012)  # réponse + traduction
 
 
 def test_cited_numbers():
@@ -85,7 +125,7 @@ def test_empty_llm_answer_is_an_llm_error(monkeypatch):
 def test_llm_error_goes_up(monkeypatch):
     def broken(model, messages, max_tokens):
         raise llm.LLMError("OpenRouter ne répond pas après 3 essais")
-    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, max_id: ARTICLES)
+    monkeypatch.setattr(ra, "retrieve_articles", lambda q, limit, min_similarity, **filters: ARTICLES)
     monkeypatch.setattr(ra.llm, "ask", broken)
     with pytest.raises(llm.LLMError):
         ra.answer("Mémoire d'agent ?")
