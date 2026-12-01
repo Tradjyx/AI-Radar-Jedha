@@ -14,8 +14,9 @@ def first_rank(expected_ids, found_ids):
     return None
 
 
-def retrieval_scores(question, found_ids):
-    """Métriques de recherche d'une question, selon son type."""
+def retrieval_scores(question, found_ids, period=None):
+    """Métriques de recherche d'une question, selon son type.
+    period : la période repérée dans la question par le chat (find_period), ou None."""
 
     # Dans le sujet : l'article attendu est-il trouvé, et à quel rang ?
     if question["type"] == "dans_le_sujet":
@@ -27,6 +28,17 @@ def retrieval_scores(question, found_ids):
     # Hors sujet : aucune source ne doit passer le seuil
     if question["type"] == "hors_sujet":
         return {"blocked": len(found_ids) == 0}
+
+    # Période : le chat a-t-il repéré la bonne période ? (tuple ou None ; dans le JSON, liste ou null)
+    if question["type"] == "periode":
+        detected = list(period) if period else None
+        scores = {"period_detected": detected == question["expected_period"]}
+        # Avec des articles attendus : au moins un est trouvé ; sans : aucune source
+        if question["expected_ids"]:
+            scores["period_found"] = first_rank(question["expected_ids"], found_ids) is not None
+        else:
+            scores["period_blocked"] = len(found_ids) == 0
+        return scores
 
     # Limite (de l'IA, mais absente du radar) : le nombre de sources, à titre d'information
     return {"n_sources": len(found_ids)}

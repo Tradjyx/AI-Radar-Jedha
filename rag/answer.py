@@ -32,7 +32,7 @@ def cited_numbers(text):
     return numbers
 
 
-def answer(question, limit=LIMIT, min_similarity=MIN_SIMILARITY, max_id=None):
+def answer(question, limit=LIMIT, min_similarity=MIN_SIMILARITY, max_id=None, now=None):
     """Renvoie {answer, sources, other_sources, cost}. Sans article assez proche, Qwen n'est pas appelé.
 
     sources = les articles cités dans la réponse ; other_sources = les articles trouvés mais pas
@@ -46,7 +46,7 @@ def answer(question, limit=LIMIT, min_similarity=MIN_SIMILARITY, max_id=None):
     # traduite en anglais (les articles sont en anglais) ; Qwen, lui, reçoit la question d'origine.
     search_text, translation_cost = to_english(remove_period(question))
     articles = retrieve_articles(search_text, limit=limit, min_similarity=min_similarity,
-                                 days=days, min_days=min_days, max_id=max_id)
+                                 days=days, min_days=min_days, max_id=max_id, now=now)
     if not articles:
         return {"answer": NO_SOURCE_PERIOD if period else NO_SOURCE, "sources": [],
                 "other_sources": [], "cost": translation_cost}
