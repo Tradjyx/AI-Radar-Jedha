@@ -11,7 +11,7 @@ Le chat a changé depuis la v1 de l'évaluation (DEC-01) : il traduit la questio
 - **Date de référence** : `retrieve_articles` et `answer()` reçoivent un paramètre optionnel `now`. Sans lui, c'est `NOW()`, et le chat ne change pas. L'évaluation passe la `reference_date` du jeu (le 25/11/2026, lendemain du dernier article du corpus coupé).
 - **Traductions figées** : chaque question porte sa traduction anglaise (`search_en`), produite une fois avec la fonction du chat, puis relue. La recherche seule l'utilise. Le run complet passe par `answer()` et traduit en direct, comme le vrai chat.
 - **Le run complet mesure ce que le LLM a reçu** : les sources trouvées sont celles de `answer()`, citées ou non, sans recherche séparée.
-- **Version 2 du jeu, même coupure** (`max_article_id` 1993) : les 50 questions v1 restent identiques, et 12 questions sur une période s'ajoutent. Les métriques limitées aux questions v1 restent comparables entre les versions. Celles qui portent sur toutes les questions ne le sont pas (README).
+- **Version 2 du jeu, même coupure** (`max_article_id` 1993) : les 50 questions v1 restent identiques, et 12 questions sur une période s'ajoutent. Les métriques limitées aux questions v1 portent sur les mêmes questions, mais la v1 cherchait avec la question en français : l'écart entre un run v1 et un run v2 mesure l'effet de la traduction, pas celui d'un réglage. Pour comparer des réglages, on compare des runs de même version. Les métriques qui portent sur toutes les questions ne se comparent pas du tout entre versions (README).
 
 ## Pourquoi
 Sans date figée, une question sur une période ne se rejoue pas. Sans traduction figée, deux runs de recherche seule au même réglage ne donnent pas le même score, et on ne distingue plus l'effet d'un réglage du bruit de la traduction.
@@ -23,5 +23,5 @@ Sans date figée, une question sur une période ne se rejoue pas. Sans traductio
 
 ## Conséquences
 - `rag/retrieval.py` et `rag/answer.py` prennent un paramètre de plus, sans effet par défaut.
-- Quand la consigne de traduction change, les `search_en` sont à refaire. Le run enregistre l'empreinte de cette consigne pour le repérer.
+- `search_en` vaut `to_english(remove_period(question))`. Quand la consigne de traduction ou les motifs de `rag/period.py` changent, il est à refaire. Le run enregistre l'empreinte de la consigne pour le repérer.
 - Les traductions de q20 et q23 ont été corrigées à la relecture (« coding agent », « rerank »).

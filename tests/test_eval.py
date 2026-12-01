@@ -12,6 +12,7 @@ from eval.answer import answer_checks
 from eval.retrieval import first_rank, retrieval_scores
 from rag import answer as ra
 from rag import retrieval as rr
+from rag.period import find_period
 
 DATASET = Path(__file__).resolve().parent.parent / "eval" / "golden_dataset.json"
 
@@ -100,7 +101,7 @@ def test_off_topic_needs_the_fixed_answer():
 # --- eval/golden_dataset.json ----------------------------------------------------------------
 
 def test_golden_dataset_is_consistent():
-    dataset = json.loads(DATASET.read_text())
+    dataset = json.loads(DATASET.read_text(encoding="utf-8"))
     assert dataset["version"] == 2 and dataset["reference_date"].startswith("2026-11-25")
     ids = set()
     for question in dataset["questions"]:
@@ -110,6 +111,8 @@ def test_golden_dataset_is_consistent():
         # Dans le sujet : au moins un article attendu ; hors sujet et limite : aucun
         if question["type"] != "periode":
             assert bool(question["expected_ids"]) == (question["type"] == "dans_le_sujet")
+            # Aucune période repérée : sinon le chat filtrerait par dates une question v1
+            assert find_period(question["question"]) is None
         # Période attendue : [plus_récent, plus_ancien] en jours, comme find_period, ou null
         else:
             assert question["expected_period"] is None or len(question["expected_period"]) == 2

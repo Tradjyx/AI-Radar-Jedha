@@ -115,10 +115,15 @@ def main():
         mlflow.create_experiment(EXPERIMENT, artifact_location=ARTIFACTS.as_uri())
     mlflow.set_experiment(EXPERIMENT)
 
-    # Jeu de questions et nombre de questions par type
-    dataset = json.loads(DATASET.read_text())
+    # Jeu de questions (UTF-8 sur tous les systèmes) et nombre de questions par type
+    dataset = json.loads(DATASET.read_text(encoding="utf-8"))
     questions = pd.DataFrame(dataset["questions"])
     print(questions["type"].value_counts().to_dict())
+    # Le jeu comme dataset MLflow, préparé avant les appels payants. Empreinte du fichier entier :
+    # celle de MLflow ignore les colonnes de listes, donc les réponses attendues (expected_ids)
+    golden = mlflow.data.from_pandas(questions, name=f"golden-v{dataset['version']}",
+                                     source="eval/golden_dataset.json",
+                                     digest=hashlib.sha256(DATASET.read_bytes()).hexdigest()[:8])
 
     # Chaque question passe par le chat, sur le corpus coupé à max_article_id, à la date du jeu
     rows = []
@@ -146,12 +151,13 @@ def main():
     with mlflow.start_run(run_name=args.run_name):
         mlflow.log_params(params)
         mlflow.log_metrics(metrics)
+        mlflow.log_table(table, "questions.json")
         # Le jeu de questions : un dataset dans les entrées du run, et le fichier joint au run
-        golden = mlflow.data.from_pandas(questions, name=f"golden-v{dataset['version']}",
-                                         source="eval/golden_dataset.json")
         mlflow.log_input(golden, context="evaluation")
         mlflow.log_artifact(str(DATASET))
-        mlflow.log_table(table, "questions.json")
+        # Le texte des consignes données au LLM : les empreintes disent qu'elles ont changé, pas comment
+        mlflow.log_text(chat.PROMPT, "answer_prompt.txt")
+        mlflow.log_text(translate.PROMPT, "translation_prompt.txt")
     print(pd.Series(metrics).round(4).to_string())
 
 
