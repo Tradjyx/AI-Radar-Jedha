@@ -40,11 +40,11 @@ tests/        Tests (pytest)
 `eval/` measures the chat on a fixed set of 50 questions (`eval/golden_dataset.json`): 36 on topics covered by the radar, each with the ids of the articles that answer it, 7 off-topic questions that must get no source, and 7 AI questions the radar does not cover. The search only looks at articles up to the `max_article_id` of the set, so a run can be replayed and compared with the previous ones even when new articles arrive. Choices behind it: `docs/decisions/` (DEC-01, DEC-02).
 
 ```bash
-pip install -r requirements-dev.txt                    # includes mlflow
-python -m eval.run --retrieval-only                    # search metrics only, free
-python -m eval.run                                     # search + answers (about $0.005 of LLM calls)
-python -m eval.run --min-similarity 0.5 --run-name threshold-0.50   # try another setting
-python -m eval.run --ui                                # compare the runs on http://localhost:8920
+pip install -r requirements-dev.txt                                  # includes mlflow
+python -m eval.run --retrieval-only                                  # search metrics only, free
+python -m eval.run                                                   # search + answers (about $0.005 of LLM calls)
+python -m eval.run --min-similarity 0.5 --run-name threshold-0.50    # try another setting
+python -m eval.run --ui                                              # compare the runs on http://localhost:8920
 ```
 
 `--limit` and `--min-similarity` default to the settings of the chat (`rag/answer.py`). The script uses the code of the chat as it is, it never changes it.

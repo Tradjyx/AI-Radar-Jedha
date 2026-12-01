@@ -19,8 +19,6 @@ Obtenir le MdP des DAG Airflow:
 *Préparer le diapo + repartition temps/
 
 -PRIO
-**Ajouter évaluation modéle *En cours
-**Revoir source llm *Fait
 **Comprendre le code
 
 -En plus
@@ -35,3 +33,12 @@ Ajouter personnalisation du profil en fonction des questions
 -Si vraiment on a du temps
 
 Algo de prediction d'article arxiv qui auront >50 up vote
+
+
+
+
+Remarques DemoDay
+
+Schema des vecteurs dans l'espace pour embedding
+Garder slide non présentée en annexe
+questions sur les choix techniques utilisés (pq avoir choisi ce modèle de LLM, pq ce système d’embedding, pq ces métriques etc).
