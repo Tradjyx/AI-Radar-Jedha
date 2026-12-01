@@ -12,13 +12,14 @@ def get_model():
 
 
 def retrieve_articles(question, limit=20, min_similarity=0.5, days=None, min_days=None,
-                      max_id=None):
+                      max_id=None, now=None):
     """Récupère les articles pertinents avec un filtre temporel facultatif.
 
     days     : articles publiés il y a au plus `days` jours (None = pas de limite)
     min_days : articles publiés il y a au moins `min_days` jours (None = pas de limite)
     Exemple : days=14, min_days=7 -> les articles de la semaine dernière.
-    max_id   : articles d'id inférieur ou égal (None = tous) ; sert à l'évaluation (eval/)."""
+    max_id   : articles d'id inférieur ou égal (None = tous) ; sert à l'évaluation (eval/).
+    now      : date à partir de laquelle on compte les jours (None = maintenant) ; idem."""
 
     question = question.strip()
 
@@ -39,11 +40,11 @@ def retrieve_articles(question, limit=20, min_similarity=0.5, days=None, min_day
         WHERE embedding IS NOT NULL
         AND (
             CAST(%(days)s AS integer) IS NULL
-            OR published_at >= NOW() - CAST(%(days)s AS integer) * INTERVAL '1 day'
+            OR published_at >= COALESCE(CAST(%(now)s AS timestamptz), NOW()) - CAST(%(days)s AS integer) * INTERVAL '1 day'
         )
         AND (
             CAST(%(min_days)s AS integer) IS NULL
-            OR published_at <= NOW() - CAST(%(min_days)s AS integer) * INTERVAL '1 day'
+            OR published_at <= COALESCE(CAST(%(now)s AS timestamptz), NOW()) - CAST(%(min_days)s AS integer) * INTERVAL '1 day'
         )
         AND (CAST(%(max_id)s AS integer) IS NULL OR id <= CAST(%(max_id)s AS integer))
         ORDER BY embedding <=> CAST(%(embedding)s AS vector)
@@ -58,7 +59,8 @@ def retrieve_articles(question, limit=20, min_similarity=0.5, days=None, min_day
                 "limit": limit,
                 "days": days,
                 "min_days": min_days,
-                "max_id": max_id
+                "max_id": max_id,
+                "now": now
             }
         ).fetchall()
 

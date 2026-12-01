@@ -17,6 +17,7 @@ DATASET = Path(__file__).resolve().parent.parent / "eval" / "golden_dataset.json
 IN_TOPIC = {"id": "q01", "type": "dans_le_sujet", "expected_ids": [7, 9]}
 OFF_TOPIC = {"id": "q09", "type": "hors_sujet", "expected_ids": []}
 EDGE = {"id": "q10", "type": "limite", "expected_ids": []}
+REFERENCE_DATE = "2026-11-25T00:00:00+00:00"
 
 
 # --- eval/retrieval.py -----------------------------------------------------------------------
@@ -99,7 +100,7 @@ def test_tracking_uri_uses_the_direct_host_and_the_mlflow_schema():
 
 # --- Réglages passés au chat (rag/) ----------------------------------------------------------
 
-def test_max_id_reaches_the_sql(monkeypatch):
+def test_max_id_and_now_reach_the_sql(monkeypatch):
     calls = []
 
     class FakeVector:
@@ -127,10 +128,12 @@ def test_max_id_reaches_the_sql(monkeypatch):
     monkeypatch.setattr(rr, "get_model", lambda: FakeModel())
     monkeypatch.setattr(rr, "get_connection", lambda: FakeConnection())
     rr.retrieve_articles("Mémoire d'agent ?")
-    rr.retrieve_articles("Mémoire d'agent ?", max_id=1993)
-    assert calls[0][1]["max_id"] is None  # par défaut, aucune coupure
-    assert calls[1][1]["max_id"] == 1993
+    rr.retrieve_articles("Mémoire d'agent ?", max_id=1993, now=REFERENCE_DATE)
+    # par défaut, aucune coupure et les jours se comptent depuis maintenant
+    assert calls[0][1]["max_id"] is None and calls[0][1]["now"] is None
+    assert calls[1][1]["max_id"] == 1993 and calls[1][1]["now"] == REFERENCE_DATE
     assert "id <= CAST(%(max_id)s AS integer)" in calls[1][0]
+    assert "COALESCE(CAST(%(now)s AS timestamptz), NOW())" in calls[1][0]
 
 
 def test_answer_passes_its_settings_to_the_search(monkeypatch):
@@ -145,3 +148,18 @@ def test_answer_passes_its_settings_to_the_search(monkeypatch):
     ra.answer("Mémoire d'agent ?")
     ra.answer("Mémoire d'agent ?", limit=5, min_similarity=0.5, max_id=1993)
     assert asked == [(ra.LIMIT, ra.MIN_SIMILARITY, None), (5, 0.5, 1993)]
+
+
+def test_answer_passes_the_reference_date_to_the_search(monkeypatch):
+    asked = []
+
+    def retrieve(question, limit, min_similarity, days, min_days, max_id, now):
+        asked.append((min_days, days, now))
+        return []
+
+    monkeypatch.setattr(ra, "retrieve_articles", retrieve)
+    monkeypatch.setattr(ra, "to_english", lambda question: (question, 0.0))  # pas d'appel LLM
+    ra.answer("Quoi de neuf sur les agents la semaine dernière ?")
+    ra.answer("Quoi de neuf sur les agents la semaine dernière ?", now=REFERENCE_DATE)
+    # par défaut, le chat compte les jours depuis maintenant (NOW() dans le SQL)
+    assert asked == [(7, 14, None), (7, 14, REFERENCE_DATE)]

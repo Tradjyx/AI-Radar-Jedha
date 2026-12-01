@@ -50,17 +50,17 @@ def test_no_article_means_fixed_answer_without_llm(monkeypatch):
 def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
     calls, asked = [], {}
 
-    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None):
+    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None, now=None):
         asked.update(limit=limit, min_similarity=min_similarity, days=days, min_days=min_days,
-                     max_id=max_id)
+                     max_id=max_id, now=now)
         return ARTICLES
 
     monkeypatch.setattr(ra, "retrieve_articles", retrieve)
     monkeypatch.setattr(ra.llm, "ask", fake_llm("Leto prédit l'utilité future [2].", calls))
     result = ra.answer("Mémoire d'agent ?")
-    # pas de période dans la question ; pas de coupure par id hors de l'évaluation
+    # pas de période dans la question ; ni coupure par id ni date figée hors de l'évaluation
     assert asked == {"limit": ra.LIMIT, "min_similarity": ra.MIN_SIMILARITY,
-                     "days": None, "min_days": None, "max_id": None}
+                     "days": None, "min_days": None, "max_id": None, "now": None}
     system, user = calls[0]
     assert system == {"role": "system", "content": ra.PROMPT}
     assert "Abstract about agent memory." in user["content"] and "Fiche Leto." not in user["content"]
@@ -75,7 +75,7 @@ def test_llm_reads_abstracts_and_only_cited_sources_are_returned(monkeypatch):
 def test_period_in_the_question_filters_the_search(monkeypatch):
     asked = {}
 
-    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None):
+    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None, now=None):
         asked.update(question=question, days=days, min_days=min_days)
         return []
 
@@ -88,7 +88,7 @@ def test_period_in_the_question_filters_the_search(monkeypatch):
 def test_search_uses_the_translation_but_the_llm_gets_the_original_question(monkeypatch):
     calls, asked = [], {}
 
-    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None):
+    def retrieve(question, limit, min_similarity, days=None, min_days=None, max_id=None, now=None):
         asked["question"] = question
         return ARTICLES
 
