@@ -3,12 +3,16 @@ ni réseau, ni Neon, ni modèle d'embeddings.
 Lancement : python -m pytest tests/test_eval.py
 """
 import json
+from pathlib import Path
 
-from eval import run
+import pytest
+
 from eval.answer import answer_checks
 from eval.retrieval import first_rank, retrieval_scores
 from rag import answer as ra
 from rag import retrieval as rr
+
+DATASET = Path(__file__).resolve().parent.parent / "eval" / "golden_dataset.json"
 
 IN_TOPIC = {"id": "q01", "type": "dans_le_sujet", "expected_ids": [7, 9]}
 OFF_TOPIC = {"id": "q09", "type": "hors_sujet", "expected_ids": []}
@@ -56,6 +60,12 @@ def test_answer_over_100_words():
     assert checks["words"] == 101 and checks["short_enough"] is False
 
 
+def test_citations_are_not_counted_as_words():
+    text = "mot " * 98 + "fin [1]. Autre [2, 3]."
+    checks = answer_checks(EDGE, text, [], n_sources=3)
+    assert checks["words"] == 100 and checks["short_enough"] is True
+
+
 def test_off_topic_needs_the_fixed_answer():
     assert answer_checks(OFF_TOPIC, ra.NO_SOURCE, [], n_sources=0)["no_source"] is True
     assert answer_checks(OFF_TOPIC, "Réponse [1].", [3], n_sources=1)["no_source"] is False
@@ -64,7 +74,7 @@ def test_off_topic_needs_the_fixed_answer():
 # --- eval/golden_dataset.json ----------------------------------------------------------------
 
 def test_golden_dataset_is_consistent():
-    dataset = json.loads(run.DATASET.read_text())
+    dataset = json.loads(DATASET.read_text())
     ids = set()
     for question in dataset["questions"]:
         ids.add(question["id"])
@@ -80,6 +90,7 @@ def test_golden_dataset_is_consistent():
 # --- eval/run.py -----------------------------------------------------------------------------
 
 def test_tracking_uri_uses_the_direct_host_and_the_mlflow_schema():
+    run = pytest.importorskip("eval.run")  # sans mlflow (requirements-dev.txt), le test est sauté
     url = "postgresql://user:pw@ep-cool-1-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
     assert run.tracking_uri(url) == (
         "postgresql+psycopg://user:pw@ep-cool-1.eu-central-1.aws.neon.tech/neondb"

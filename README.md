@@ -61,6 +61,8 @@ python -m eval.run --ui                                # compare the runs on htt
 
 Each run is stored in MLflow: settings and averages in the `mlflow` schema of the Neon database (built from `DATABASE_URL`, no new variable), the question-by-question table in `data/mlflow/artifacts/` on the machine that ran it (not versioned).
 
+One-time setup, already done on the team database: `CREATE SCHEMA mlflow;`. On a new database, run it first; the first `python -m eval.run` then creates the MLflow tables in that schema (about 8 minutes on Neon, then a few seconds per run). Everything MLflow stores can be removed with `DROP SCHEMA mlflow CASCADE;`, without touching the tables of the app.
+
 | Metric | Meaning |
 |---|---|
 | `hit_rate`, `mrr` | on-topic questions: an expected article is among the sources found, and how high (1 / rank of the first one) |

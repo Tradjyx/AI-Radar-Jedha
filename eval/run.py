@@ -1,6 +1,5 @@
 """Évaluation hors ligne : les questions de golden_dataset.json passent par le vrai code du chat,
 puis le run va dans MLflow (réglages et moyennes dans Neon, tableau dans data/mlflow/artifacts/).
-
     python -m eval.run [--retrieval-only] [--limit 8] [--min-similarity 0.45] [--run-name nom]
     python -m eval.run --ui            # comparer les runs : http://localhost:8920
 """
